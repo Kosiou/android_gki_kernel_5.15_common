@@ -25,7 +25,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y bc bison build-essential ca-certificates curl dwarves flex libelf-dev libncurses-dev libssl-dev python3 xz-utils zip
+          sudo apt-get install --no-install-recommends -y bc bison build-essential ca-certificates ccache curl dwarves flex libelf-dev libncurses-dev libssl-dev python3 xz-utils zip
 
       - name: Install Android Clang r547379
         run: |
@@ -37,13 +37,28 @@ jobs:
           echo "$RUNNER_TEMP/android-clang/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/android-clang/bin/clang" --version
 
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-${{ runner.os }}-clang-r547379-${{ hashFiles('arch/arm64/configs/gki_defconfig') }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-${{ runner.os }}-clang-r547379-${{ hashFiles('arch/arm64/configs/gki_defconfig') }}-
+
       - name: Configure and build kernel image
+        env:
+          CCACHE_DIR: ${{ runner.temp }}/ccache
+          CCACHE_COMPILERCHECK: content
+          KBUILD_BUILD_TIMESTAMP: ""
         run: |
-          make O=out ARCH=arm64 LLVM=1 gki_defconfig
+          ccache --max-size=4G
+          ccache --zero-stats
+          make O=out ARCH=arm64 LLVM=1 CC="ccache clang" gki_defconfig
           grep -qx 'CONFIG_ARM64=y' out/.config
           grep -qx 'CONFIG_LTO_CLANG_FULL=y' out/.config
           grep -qx 'CONFIG_CFI_CLANG=y' out/.config
-          make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 Image.gz
+          make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 CC="ccache clang" Image.gz
+          ccache --show-stats
 
       - name: Check out AnyKernel3
         uses: actions/checkout@v4
