@@ -57,7 +57,7 @@ jobs:
           grep -qx 'CONFIG_ARM64=y' out/.config
           grep -qx 'CONFIG_LTO_CLANG_FULL=y' out/.config
           grep -qx 'CONFIG_CFI_CLANG=y' out/.config
-          make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 CC="ccache clang" Image.gz
+          make -j2 O=out ARCH=arm64 LLVM=1 CC="ccache clang" Image.gz
           ccache --show-stats
 
       - name: Check out AnyKernel3
