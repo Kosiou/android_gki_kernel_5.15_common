@@ -27,15 +27,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y bc bison build-essential ca-certificates curl dwarves flex libelf-dev libncurses-dev libssl-dev python3 xz-utils zip
 
-      - name: Install LLVM 20.1.8
+      - name: Install Android Clang r547379
         run: |
-          archive=llvm-20.1.8-x86_64.tar.xz
-          curl --fail --location --retry 3 "https://mirrors.edge.kernel.org/pub/tools/llvm/files/$archive" --output "$RUNNER_TEMP/$archive"
-          echo "107e13529d11710bb8d8dc5005aea42f286c7cb23099d72d0e993bbab1bf6400  $RUNNER_TEMP/$archive" | sha256sum --check
-          mkdir -p "$RUNNER_TEMP/llvm"
-          tar -xJf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/llvm" --strip-components=1
-          echo "$RUNNER_TEMP/llvm/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/llvm/bin/clang" --version
+          archive=clang-r547379.tar.gz
+          toolchain_commit=ad834e67b1105d15ef907f6255d4c96e8e733f57
+          curl --fail --location --retry 3 "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/$toolchain_commit/clang-r547379.tar.gz" --output "$RUNNER_TEMP/$archive"
+          mkdir -p "$RUNNER_TEMP/android-clang"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/android-clang"
+          echo "$RUNNER_TEMP/android-clang/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/android-clang/bin/clang" --version
 
       - name: Configure and build kernel image
         run: |
