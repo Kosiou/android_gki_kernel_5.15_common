@@ -1,0 +1,112 @@
+name: Build zircon GKI kernel
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Branch, tag, or commit to build
+        required: true
+        default: android13-5.15-2025-05
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Check out kernel source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref }}
+          persist-credentials: false
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y bc bison build-essential ca-certificates curl dwarves flex libelf-dev libncurses-dev libssl-dev python3 xz-utils zip
+
+      - name: Install LLVM 20.1.8
+        run: |
+          archive=llvm-20.1.8-x86_64.tar.xz
+          curl --fail --location --retry 3 "https://mirrors.edge.kernel.org/pub/tools/llvm/files/$archive" --output "$RUNNER_TEMP/$archive"
+          echo "107e13529d11710bb8d8dc5005aea42f286c7cb23099d72d0e993bbab1bf6400  $RUNNER_TEMP/$archive" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/llvm"
+          tar -xJf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/llvm" --strip-components=1
+          echo "$RUNNER_TEMP/llvm/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/llvm/bin/clang" --version
+
+      - name: Configure and build kernel image
+        run: |
+          make O=out ARCH=arm64 LLVM=1 gki_defconfig
+          grep -qx 'CONFIG_ARM64=y' out/.config
+          grep -qx 'CONFIG_LTO_CLANG_FULL=y' out/.config
+          grep -qx 'CONFIG_CFI_CLANG=y' out/.config
+          make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 Image.gz
+
+      - name: Check out AnyKernel3
+        uses: actions/checkout@v4
+        with:
+          repository: osm0sis/AnyKernel3
+          ref: 41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1
+          path: anykernel3
+          persist-credentials: false
+
+      - name: Package AnyKernel3 and checksums
+        run: |
+          source_sha=$(git rev-parse --short=7 HEAD)
+          mkdir -p artifacts
+          cp out/arch/arm64/boot/Image.gz anykernel3/Image.gz
+          cp out/.config artifacts/zircon.config
+          cp out/arch/arm64/boot/Image.gz artifacts/Image.gz
+          cat > anykernel3/anykernel.sh <<'EOF'
+          ### AnyKernel3 Ramdisk Mod Script
+          ## osm0sis @ xda-developers
+          properties() { '
+          kernel.string=GKI 5.15 by hfdem
+          do.devicecheck=0
+          do.modules=0
+          do.systemless=1
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=
+          device.name2=
+          device.name3=
+          device.name4=
+          device.name5=
+          supported.versions=
+          supported.patchlevels=
+          '; }
+          attributes() {
+          set_perm_recursive 0 0 755 644 $ramdisk/*;
+          set_perm_recursive 0 0 750 750 $ramdisk/init* $ramdisk/sbin;
+          }
+          block=boot;
+          is_slot_device=1;
+          ramdisk_compression=auto;
+          patch_vbmeta_flag=auto;
+          . tools/ak3-core.sh && attributes;
+          if [ -L "/dev/block/bootdevice/by-name/init_boot_a" -o -L "/dev/block/by-name/init_boot_a" ]; then
+              split_boot
+              flash_boot
+          else
+              dump_boot
+              write_boot
+          fi
+          EOF
+          zip_name="AnyKernel3-zircon-$source_sha.zip"
+          (
+            cd anykernel3
+            zip -r9 "$GITHUB_WORKSPACE/artifacts/$zip_name" . -x '.git/*' 'README.md' '*placeholder*'
+          )
+          cd artifacts
+          sha256sum Image.gz zircon.config "$zip_name" > SHA256SUMS
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: zircon-kernel-${{ github.run_id }}
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 14
