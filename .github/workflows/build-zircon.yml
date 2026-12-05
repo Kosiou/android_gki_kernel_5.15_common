@@ -10,7 +10,7 @@ on:
         type: string
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -25,7 +25,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y bc bison build-essential ca-certificates ccache curl dwarves flex libelf-dev libncurses-dev libssl-dev python3 xz-utils zip
+          sudo apt-get install --no-install-recommends -y bc bison build-essential ca-certificates ccache curl dwarves flex libelf-dev libncurses-dev libssl-dev python3 xz-utils zip zstd
 
       - name: Install Android Clang r547379
         run: |
@@ -37,13 +37,62 @@ jobs:
           echo "$RUNNER_TEMP/android-clang/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/android-clang/bin/clang" --version
 
-      - name: Restore ccache
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/ccache
-          key: ccache-${{ runner.os }}-clang-r547379-${{ hashFiles('arch/arm64/configs/gki_defconfig') }}-${{ github.run_id }}
-          restore-keys: |
-            ccache-${{ runner.os }}-clang-r547379-${{ hashFiles('arch/arm64/configs/gki_defconfig') }}-
+      - name: Ensure persistent ccache release exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view ci-ccache-store --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create ci-ccache-store --repo "$GITHUB_REPOSITORY" --title "CI ccache store (internal)" --notes "Persistent ccache assets for the zircon kernel build workflow." --prerelease --latest=false \
+              || echo "::warning::Could not create the persistent ccache release. This run will use an empty cache."
+          fi
+
+      - name: Restore persistent ccache
+        id: restore-ccache
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CCACHE_DIR: ${{ github.workspace }}/.ccache
+        run: |
+          set -euo pipefail
+          cache_tag=ci-ccache-store
+          cache_base=ccache-zircon.tar.zst
+          parts_dir="$RUNNER_TEMP/ccache-parts"
+          mkdir -p "$CCACHE_DIR" "$parts_dir"
+          if ! gh release download "$cache_tag" --repo "$GITHUB_REPOSITORY" --pattern "$cache_base.manifest" --dir "$parts_dir" 2>/dev/null; then
+            echo "No persistent ccache found, starting with an empty cache."
+            echo "restored=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          part_count=$(cat "$parts_dir/$cache_base.manifest")
+          if ! [[ "$part_count" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::warning::Invalid ccache manifest, starting with an empty cache."
+            echo "restored=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          download_ok=true
+          for part_index in $(seq -f "%03g" 0 "$((part_count - 1))"); do
+            if ! gh release download "$cache_tag" --repo "$GITHUB_REPOSITORY" --pattern "$cache_base.part.$part_index" --dir "$parts_dir"; then
+              download_ok=false
+              break
+            fi
+          done
+
+          restore_ok=false
+          if [ "$download_ok" = true ] && for part_index in $(seq -f "%03g" 0 "$((part_count - 1))"); do
+            cat "$parts_dir/$cache_base.part.$part_index"
+          done | tar --zstd -xf - -C "$CCACHE_DIR"; then
+            restore_ok=true
+          fi
+
+          if [ "$restore_ok" = true ]; then
+            echo "restored=true" >> "$GITHUB_OUTPUT"
+          else
+            rm -rf "$CCACHE_DIR"
+            mkdir -p "$CCACHE_DIR"
+            echo "::warning::Persistent ccache restore failed. This run will use an empty cache."
+            echo "restored=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Configure and build kernel image
         env:
@@ -65,6 +114,27 @@ jobs:
           grep -qx 'CONFIG_CFI_CLANG=y' out/.config
           make -j2 O=out ARCH=arm64 LLVM=1 CC="ccache clang" Image.gz
           ccache --show-stats
+
+      - name: Save persistent ccache
+        if: always() && steps.restore-ccache.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CCACHE_DIR: ${{ github.workspace }}/.ccache
+        run: |
+          set -euo pipefail
+          cache_tag=ci-ccache-store
+          cache_base=ccache-zircon.tar.zst
+          archive="$RUNNER_TEMP/$cache_base"
+          rm -f "$archive" "$archive".part.* "$RUNNER_TEMP/$cache_base.manifest"
+
+          tar --zstd -cf "$archive" -C "$CCACHE_DIR" .
+          split -b 1900m -d -a 3 "$archive" "$archive.part."
+          part_count=$(find "$RUNNER_TEMP" -maxdepth 1 -type f -name "$cache_base.part.*" | wc -l)
+          printf '%s\n' "$part_count" > "$RUNNER_TEMP/$cache_base.manifest"
+
+          if ! gh release upload "$cache_tag" "$RUNNER_TEMP/$cache_base.manifest" "$archive".part.* --repo "$GITHUB_REPOSITORY" --clobber; then
+            echo "::warning::Could not save persistent ccache. The kernel build result is unaffected."
+          fi
 
       - name: Check out AnyKernel3
         uses: actions/checkout@v4
