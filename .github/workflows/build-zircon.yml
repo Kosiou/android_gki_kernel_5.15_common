@@ -42,28 +42,55 @@ jobs:
           set -euo pipefail
           sudo apt-get clean -qq
           for directory in \
+            /usr/share/dotnet \
             /usr/local/lib/android \
+            /usr/local/lib/node_modules \
             /usr/local/share/powershell \
             /usr/local/share/chromium \
             /usr/local/share/boost \
-            /usr/local/share/gradle \
+            /usr/local/share/gradle* \
+            /usr/local/share/kotlin \
+            /usr/local/share/sbt \
             /opt/ghc \
             /usr/share/swift \
-            /usr/lib/jvm; do
+            /usr/lib/jvm \
+            /usr/local/share/php \
+            /usr/local/share/go \
+            /usr/share/miniconda \
+            /opt/microsoft \
+            /opt/google \
+            /opt/az \
+            /var/lib/docker \
+            /var/lib/snapd \
+            /var/cache/* \
+            /home/runner/.cargo \
+            /home/runner/.rustup \
+            /home/runner/.npm \
+            /home/runner/.cache \
+            /home/runner/.gradle \
+            /home/runner/.m2 \
+            /home/runner/.dotnet; do
             if [ -e "$directory" ]; then
               sudo rm -rf "$directory"
             fi
           done
 
           swap_enabled=false
-          if swapon --show=NAME --noheadings | grep -q .; then
+          existing_swap_bytes=$(swapon --show=SIZE --bytes --noheadings | awk '{ total += $1 } END { print total + 0 }')
+          target_swap_bytes=$((32 * 1024 * 1024 * 1024))
+          if [ "$existing_swap_bytes" -ge "$target_swap_bytes" ]; then
             swap_enabled=true
+            echo "Existing swap is at least 32 GiB."
           else
-            for swap_size_gb in 16 8 4; do
+            if [ -f /swapfile ]; then
+              sudo swapoff /swapfile 2>/dev/null || true
+              sudo rm -f /swapfile
+            fi
+            for swap_size_gb in 32 24 16 8; do
               if sudo fallocate -l "${swap_size_gb}G" /swapfile; then
                 sudo chmod 600 /swapfile
                 if sudo mkswap /swapfile && sudo swapon /swapfile; then
-                  echo "Enabled ${swap_size_gb}G swap for the FullLTO link."
+                  echo "Enabled ${swap_size_gb} GiB swap for the FullLTO link."
                   swap_enabled=true
                   break
                 fi
@@ -74,6 +101,13 @@ jobs:
           if [ "$swap_enabled" = false ]; then
             echo "::warning::Could not enable swap. Continuing with the runner's physical memory."
           fi
+
+          sudo sysctl -w vm.swappiness=90
+          sudo sysctl -w vm.vfs_cache_pressure=200
+          sudo sysctl -w vm.dirty_ratio=5
+          sudo sysctl -w vm.dirty_background_ratio=2
+          sudo sysctl -w vm.overcommit_memory=1
+          sudo sysctl -w vm.drop_caches=3
 
           free -h
           df -h "$GITHUB_WORKSPACE"
