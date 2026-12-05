@@ -37,6 +37,47 @@ jobs:
           echo "$RUNNER_TEMP/android-clang/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/android-clang/bin/clang" --version
 
+      - name: Prepare runner resources for FullLTO
+        run: |
+          set -euo pipefail
+          sudo apt-get clean -qq
+          for directory in \
+            /usr/local/lib/android \
+            /usr/local/share/powershell \
+            /usr/local/share/chromium \
+            /usr/local/share/boost \
+            /usr/local/share/gradle \
+            /opt/ghc \
+            /usr/share/swift \
+            /usr/lib/jvm; do
+            if [ -e "$directory" ]; then
+              sudo rm -rf "$directory"
+            fi
+          done
+
+          swap_enabled=false
+          if swapon --show=NAME --noheadings | grep -q .; then
+            swap_enabled=true
+          else
+            for swap_size_gb in 16 8 4; do
+              if sudo fallocate -l "${swap_size_gb}G" /swapfile; then
+                sudo chmod 600 /swapfile
+                if sudo mkswap /swapfile && sudo swapon /swapfile; then
+                  echo "Enabled ${swap_size_gb}G swap for the FullLTO link."
+                  swap_enabled=true
+                  break
+                fi
+              fi
+              sudo rm -f /swapfile
+            done
+          fi
+          if [ "$swap_enabled" = false ]; then
+            echo "::warning::Could not enable swap. Continuing with the runner's physical memory."
+          fi
+
+          free -h
+          df -h "$GITHUB_WORKSPACE"
+
       - name: Ensure persistent ccache release exists
         env:
           GH_TOKEN: ${{ github.token }}
@@ -112,7 +153,7 @@ jobs:
           grep -qx 'CONFIG_ARM64=y' out/.config
           grep -qx 'CONFIG_LTO_CLANG_FULL=y' out/.config
           grep -qx 'CONFIG_CFI_CLANG=y' out/.config
-          make -j2 O=out ARCH=arm64 LLVM=1 CC="ccache clang" Image.gz
+          make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 CC="ccache clang" Image.gz
           ccache --show-stats
 
       - name: Save persistent ccache
