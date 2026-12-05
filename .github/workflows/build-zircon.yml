@@ -47,11 +47,17 @@ jobs:
 
       - name: Configure and build kernel image
         env:
-          CCACHE_DIR: ${{ runner.temp }}/ccache
+          CCACHE_DIR: ${{ github.workspace }}/.ccache
+          CCACHE_BASEDIR: ${{ github.workspace }}
           CCACHE_COMPILERCHECK: content
+          CCACHE_NOHARDLINK: "true"
           KBUILD_BUILD_TIMESTAMP: ""
         run: |
           ccache --max-size=4G
+          ccache --set-config=sloppiness=pch_defines,time_macros,file_macro,include_file_mtime,include_file_ctime
+          ccache --set-config=hash_dir=false
+          ccache --set-config=base_dir=$CCACHE_BASEDIR
+          ccache --set-config=compiler_check=content
           ccache --zero-stats
           make O=out ARCH=arm64 LLVM=1 CC="ccache clang" gki_defconfig
           grep -qx 'CONFIG_ARM64=y' out/.config
