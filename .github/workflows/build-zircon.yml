@@ -31,9 +31,21 @@ jobs:
         run: |
           archive=clang-r547379.tar.gz
           toolchain_commit=ad834e67b1105d15ef907f6255d4c96e8e733f57
-          curl --fail --location --retry 3 "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/$toolchain_commit/clang-r547379.tar.gz" --output "$RUNNER_TEMP/$archive"
+          archive_path="$RUNNER_TEMP/$archive"
+          for download_attempt in 1 2 3; do
+            rm -f "$archive_path"
+            if curl --fail --location --retry 3 --retry-all-errors "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/$toolchain_commit/clang-r547379.tar.gz" --output "$archive_path" && gzip -t "$archive_path"; then
+              break
+            fi
+            if [ "$download_attempt" -eq 3 ]; then
+              echo "::error::Android Clang archive failed gzip integrity checks after 3 downloads."
+              exit 1
+            fi
+            echo "::warning::Android Clang archive is incomplete. Retrying download ($download_attempt/3)."
+            sleep 5
+          done
           mkdir -p "$RUNNER_TEMP/android-clang"
-          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/android-clang"
+          tar -xzf "$archive_path" -C "$RUNNER_TEMP/android-clang"
           echo "$RUNNER_TEMP/android-clang/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/android-clang/bin/clang" --version
 
