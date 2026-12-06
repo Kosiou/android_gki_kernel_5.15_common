@@ -49,6 +49,13 @@ jobs:
           echo "$RUNNER_TEMP/android-clang/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/android-clang/bin/clang" --version
 
+      - name: Check out KMI comparison baseline
+        uses: actions/checkout@v4
+        with:
+          ref: 7a752601c1124509d3c0b7a3cf0408fe9f3673af
+          path: baseline
+          persist-credentials: false
+
       - name: Set up Android ABI tooling
         run: |
           clone_revision() {
@@ -78,6 +85,14 @@ jobs:
           mkdir -p prebuilts/clang/host/linux-x86
           ln -s "$RUNNER_TEMP/android-clang" \
             prebuilts/clang/host/linux-x86/clang-r547379
+
+          mkdir -p baseline/build
+          cp -a build/kernel baseline/build/kernel
+          for script in _setup_env.sh build.sh build_abi.sh build_test.sh build_utils.sh config.sh envsetup.sh multi-switcher.sh; do
+            ln -s "kernel/$script" "baseline/build/$script"
+          done
+          ln -s kernel/abi baseline/build/abi
+          ln -s "$GITHUB_WORKSPACE/prebuilts" baseline/prebuilts
 
       - name: Prepare runner resources for FullLTO
         run: |
@@ -245,7 +260,18 @@ jobs:
           EOF
 
           rm -rf "$OUT_DIR"
-          build/build_abi.sh "CC=ccache clang"
+          baseline_out="$GITHUB_WORKSPACE/out-baseline"
+          (
+            cd baseline
+            OUT_DIR="$baseline_out" \
+              DIST_DIR="$baseline_out/dist" \
+              build/build_abi.sh --nodiff "CC=ccache clang"
+          )
+          build/build_abi.sh --nodiff "CC=ccache clang"
+          build/abi/diff_abi --abi-tool delegated \
+            --baseline "$baseline_out/dist/abi.xml" \
+            --new "$DIST_DIR/abi.xml" \
+            --report "$DIST_DIR/KMI-vs-base.report"
           ccache --show-stats
 
       - name: Verify cloud Droidspaces and KMI configuration
@@ -292,8 +318,8 @@ jobs:
           done
           test -s out/dist/abi.xml
           test -s out/dist/abi_symbollist
-          test -f out/dist/abi.report
-          cat out/dist/abi.report
+          test -f out/dist/KMI-vs-base.report
+          cat out/dist/KMI-vs-base.report
 
       - name: Save persistent ccache
         if: always() && steps.restore-ccache.outcome == 'success'
@@ -383,7 +409,7 @@ jobs:
           cp out/arch/arm64/boot/Image.gz anykernel3/Image.gz
           cp out/.config artifacts/zircon.config
           cp out/arch/arm64/boot/Image.gz artifacts/Image.gz
-          cp out/dist/abi.report artifacts/KMI-ABI-report.txt
+          cp out/dist/KMI-vs-base.report artifacts/KMI-ABI-report.txt
           cp out/dist/abi.xml artifacts/KMI-ABI.xml
           cp out/dist/abi_symbollist artifacts/KMI-symbol-list.txt
           cat > anykernel3/anykernel.sh <<'EOF'
