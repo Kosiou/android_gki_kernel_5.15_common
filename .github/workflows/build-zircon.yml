@@ -49,6 +49,36 @@ jobs:
           echo "$RUNNER_TEMP/android-clang/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/android-clang/bin/clang" --version
 
+      - name: Set up Android ABI tooling
+        run: |
+          clone_revision() {
+            repository=$1
+            revision=$2
+            destination=$3
+            mkdir -p "$(dirname "$destination")"
+            git init --quiet "$destination"
+            git -C "$destination" remote add origin "$repository"
+            git -C "$destination" fetch --quiet --depth=1 origin "$revision"
+            git -C "$destination" checkout --quiet --detach FETCH_HEAD
+          }
+
+          clone_revision https://android.googlesource.com/kernel/build \
+            6be7c7a5fe1b68d5d0cf4b5942290a1be14d34f6 build/kernel
+          clone_revision https://android.googlesource.com/kernel/prebuilts/build-tools \
+            083e34d8c2c4239be4967172427268c267585951 prebuilts/kernel-build-tools
+          clone_revision https://android.googlesource.com/platform/prebuilts/build-tools \
+            f6813860e16b2fa1461a15e7b8a3127dfdee021a prebuilts/build-tools
+          clone_revision https://android.googlesource.com/toolchain/prebuilts/ndk/r23 \
+            93532f3052c14fbb337ff57d5732128dc7481ee6 prebuilts/ndk-r23
+
+          for script in _setup_env.sh build.sh build_abi.sh build_test.sh build_utils.sh config.sh envsetup.sh multi-switcher.sh; do
+            ln -s "kernel/$script" "build/$script"
+          done
+          ln -s kernel/abi build/abi
+          mkdir -p prebuilts/clang/host/linux-x86
+          ln -s "$RUNNER_TEMP/android-clang" \
+            prebuilts/clang/host/linux-x86/clang-r547379
+
       - name: Prepare runner resources for FullLTO
         run: |
           set -euo pipefail
@@ -181,13 +211,22 @@ jobs:
             echo "restored=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Configure and build kernel image
+      - name: Configure and build kernel with ABI enforcement
         env:
           CCACHE_DIR: ${{ github.workspace }}/.ccache
           CCACHE_BASEDIR: ${{ github.workspace }}
           CCACHE_COMPILERCHECK: content
           CCACHE_NOHARDLINK: "true"
           KBUILD_BUILD_TIMESTAMP: ""
+          BUILD_CONFIG: build.config.gki.aarch64
+          KERNEL_DIR: .
+          OUT_DIR: ${{ github.workspace }}/out
+          DIST_DIR: ${{ github.workspace }}/out/dist
+          GKI_BUILD_CONFIG_FRAGMENT: ${{ runner.temp }}/droidspaces-abi.config
+          KMI_ENFORCED: "1"
+          KMI_SYMBOL_LIST_STRICT_MODE: "1"
+          TRIM_NONLISTED_KMI: "1"
+          KLEAF_SUPPRESS_BUILD_SH_DEPRECATION_WARNING: "1"
         run: |
           ccache --max-size=4G
           ccache --set-config=sloppiness=pch_defines,time_macros,file_macro,include_file_mtime,include_file_ctime
@@ -195,10 +234,28 @@ jobs:
           ccache --set-config=base_dir=$CCACHE_BASEDIR
           ccache --set-config=compiler_check=content
           ccache --zero-stats
-          make O=out ARCH=arm64 LLVM=1 CC="ccache clang" gki_defconfig
+
+          cat > "$GKI_BUILD_CONFIG_FRAGMENT" <<'EOF'
+          BUILD_SYSTEM_DLKM=
+          MODULES_LIST=
+          BUILD_GKI_CERTIFICATION_TOOLS=
+          BUILD_GKI_ARTIFACTS=
+          HERMETIC_TOOLCHAIN=0
+          POST_DEFCONFIG_CMDS=
+          EOF
+
+          rm -rf "$OUT_DIR"
+          build/build_abi.sh "CC=ccache clang"
+          ccache --show-stats
+
+      - name: Verify cloud Droidspaces and KMI configuration
+        run: |
           grep -qx 'CONFIG_ARM64=y' out/.config
           grep -qx 'CONFIG_LTO_CLANG_FULL=y' out/.config
           grep -qx 'CONFIG_CFI_CLANG=y' out/.config
+          grep -qx 'CONFIG_MODVERSIONS=y' out/.config
+          grep -qx 'CONFIG_ANDROID_KABI_RESERVE=y' out/.config
+          grep -qx 'CONFIG_TRIM_UNUSED_KSYMS=y' out/.config
           droidspaces_configs=(
             CONFIG_SYSVIPC
             CONFIG_POSIX_MQUEUE
@@ -233,8 +290,10 @@ jobs:
               exit 1
             fi
           done
-          make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 CC="ccache clang" Image.gz
-          ccache --show-stats
+          test -s out/dist/abi.xml
+          test -s out/dist/abi_symbollist
+          test -f out/dist/abi.report
+          cat out/dist/abi.report
 
       - name: Save persistent ccache
         if: always() && steps.restore-ccache.outcome == 'success'
@@ -324,6 +383,9 @@ jobs:
           cp out/arch/arm64/boot/Image.gz anykernel3/Image.gz
           cp out/.config artifacts/zircon.config
           cp out/arch/arm64/boot/Image.gz artifacts/Image.gz
+          cp out/dist/abi.report artifacts/KMI-ABI-report.txt
+          cp out/dist/abi.xml artifacts/KMI-ABI.xml
+          cp out/dist/abi_symbollist artifacts/KMI-symbol-list.txt
           cat > anykernel3/anykernel.sh <<'EOF'
           ### AnyKernel3 Ramdisk Mod Script
           ## osm0sis @ xda-developers
@@ -365,7 +427,7 @@ jobs:
             zip -r9 "$GITHUB_WORKSPACE/artifacts/$zip_name" . -x '.git/*' 'README.md' '*placeholder*'
           )
           cd artifacts
-          sha256sum Image.gz zircon.config "$zip_name" > SHA256SUMS
+          sha256sum Image.gz zircon.config KMI-ABI-report.txt KMI-ABI.xml KMI-symbol-list.txt "$zip_name" > SHA256SUMS
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
