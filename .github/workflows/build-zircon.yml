@@ -25,7 +25,8 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y bc bison build-essential ca-certificates ccache curl dwarves flex libelf-dev libncurses-dev libssl-dev python3 xz-utils zip zstd
+          sudo apt-get install --no-install-recommends -y abigail-tools bc bison build-essential ca-certificates ccache curl dwarves flex libelf-dev libncurses-dev libssl-dev python3 xz-utils zip zstd
+          abidiff --version
 
       - name: Install Android Clang r547379
         run: |
