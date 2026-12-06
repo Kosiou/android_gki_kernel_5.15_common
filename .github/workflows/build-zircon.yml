@@ -294,6 +294,8 @@ jobs:
             CONFIG_IP6_NF_NAT
             CONFIG_IP6_NF_TARGET_MASQUERADE
             CONFIG_MACVLAN
+            CONFIG_CFS_BANDWIDTH
+            CONFIG_CGROUP_PIDS
             CONFIG_IP_NF_TARGET_REJECT
             CONFIG_IP6_NF_TARGET_REJECT
             CONFIG_NETFILTER_XT_TARGET_LOG
@@ -308,12 +310,6 @@ jobs:
           for symbol in "${droidspaces_configs[@]}"; do
             if ! grep -qx "$symbol=y" out/.config; then
               echo "::error::$symbol is required for Droidspaces 7.2.0 but is not enabled"
-              exit 1
-            fi
-          done
-          for symbol in CONFIG_CFS_BANDWIDTH CONFIG_CGROUP_PIDS; do
-            if ! grep -qx "# $symbol is not set" out/.config; then
-              echo "::error::$symbol must stay disabled to preserve GKI KMI compatibility"
               exit 1
             fi
           done
