@@ -268,7 +268,7 @@ jobs:
               build/build_abi.sh --nodiff "CC=ccache clang"
           )
           build/build_abi.sh --nodiff "CC=ccache clang"
-          build/abi/diff_abi --abi-tool delegated \
+          build/abi/diff_abi --abi-tool libabigail \
             --baseline "$baseline_out/dist/abi.xml" \
             --new "$DIST_DIR/abi.xml" \
             --report "$DIST_DIR/KMI-vs-base.report"
