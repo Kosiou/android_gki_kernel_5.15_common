@@ -229,6 +229,7 @@ jobs:
           fi
 
       - name: Configure and build kernel with ABI enforcement
+        id: candidate-build
         env:
           CCACHE_DIR: ${{ github.workspace }}/.ccache
           CCACHE_BASEDIR: ${{ github.workspace }}
@@ -263,11 +264,31 @@ jobs:
 
           rm -rf "$OUT_DIR"
           build/build_abi.sh --nodiff "CC=ccache clang"
-          build/abi/diff_abi --abi-tool libabigail \
-            --baseline "$RUNNER_TEMP/kmi-baseline/KMI-ABI.xml" \
-            --new "$DIST_DIR/abi.xml" \
-            --report "$DIST_DIR/KMI-vs-base.report"
+          if build/abi/diff_abi --abi-tool libabigail \
+              --baseline "$RUNNER_TEMP/kmi-baseline/KMI-ABI.xml" \
+              --new "$DIST_DIR/abi.xml" \
+              --report "$DIST_DIR/KMI-vs-base.report"; then
+            cat "$DIST_DIR/KMI-vs-base.report"
+          else
+            diff_status=$?
+            echo "::error::KMI ABI comparison failed with exit code $diff_status."
+            if [ -f "$DIST_DIR/KMI-vs-base.report" ]; then
+              cat "$DIST_DIR/KMI-vs-base.report"
+            fi
+            exit "$diff_status"
+          fi
           ccache --show-stats
+
+      - name: Upload ABI diagnostics on failure
+        if: always() && steps.candidate-build.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: zircon-kmi-diagnostics-${{ github.run_id }}
+          path: |
+            out/dist/KMI-vs-base.report
+            out/dist/abi.xml
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Verify cloud Droidspaces and KMI configuration
         run: |
