@@ -267,6 +267,7 @@ jobs:
           if build/abi/diff_abi --abi-tool libabigail \
               --baseline "$RUNNER_TEMP/kmi-baseline/KMI-ABI.xml" \
               --new "$DIST_DIR/abi.xml" \
+              --kmi-whitelist "$RUNNER_TEMP/kmi-baseline/KMI-symbol-list.txt" \
               --report "$DIST_DIR/KMI-vs-base.report"; then
             cat "$DIST_DIR/KMI-vs-base.report"
           else
