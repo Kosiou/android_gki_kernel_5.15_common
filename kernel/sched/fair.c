@@ -22,6 +22,7 @@
  */
 #include "sched.h"
 
+#include <linux/random.h>
 #include <trace/hooks/sched.h>
 
 EXPORT_TRACEPOINT_SYMBOL_GPL(sched_stat_runtime);
@@ -4886,6 +4887,20 @@ static inline u64 default_cfs_period(void)
 	return 100000000ULL;
 }
 
+static u32 random_cfs_bandwidth_offset(u32 limit)
+{
+	u64 random = (u64)limit * get_random_u32();
+
+	if (unlikely((u32)random < limit)) {
+		u32 bound = -limit % limit;
+
+		while (unlikely((u32)random < bound))
+			random = (u64)limit * get_random_u32();
+	}
+
+	return random >> 32;
+}
+
 static inline u64 sched_cfs_bandwidth_slice(void)
 {
 	return (u64)sysctl_sched_cfs_bandwidth_slice * NSEC_PER_USEC;
@@ -5580,7 +5595,7 @@ void init_cfs_bandwidth(struct cfs_bandwidth *cfs_b)
 
 	/* Add a random offset so that timers interleave */
 	hrtimer_set_expires(&cfs_b->period_timer,
-			    get_random_u32_below(cfs_b->period));
+			    random_cfs_bandwidth_offset(cfs_b->period));
 	hrtimer_init(&cfs_b->slack_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
 	cfs_b->slack_timer.function = sched_cfs_slack_timer;
 	cfs_b->slack_started = false;
