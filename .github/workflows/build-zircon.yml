@@ -10,6 +10,7 @@ on:
         type: string
 
 permissions:
+  actions: read
   contents: write
 
 jobs:
@@ -50,12 +51,20 @@ jobs:
           echo "$RUNNER_TEMP/android-clang/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/android-clang/bin/clang" --version
 
-      - name: Check out KMI comparison baseline
-        uses: actions/checkout@v4
+      - name: Download successful KMI baseline artifact
+        uses: actions/download-artifact@v4
         with:
-          ref: 7a752601c1124509d3c0b7a3cf0408fe9f3673af
-          path: baseline
-          persist-credentials: false
+          name: zircon-kernel-47653912096
+          path: ${{ runner.temp }}/kmi-baseline
+          repository: ${{ github.repository }}
+          run-id: 47653912096
+          github-token: ${{ github.token }}
+
+      - name: Verify successful KMI baseline artifact
+        run: |
+          cd "$RUNNER_TEMP/kmi-baseline"
+          sha256sum --check SHA256SUMS
+          test -s KMI-ABI.xml
 
       - name: Set up Android ABI tooling
         run: |
@@ -86,14 +95,6 @@ jobs:
           mkdir -p prebuilts/clang/host/linux-x86
           ln -s "$RUNNER_TEMP/android-clang" \
             prebuilts/clang/host/linux-x86/clang-r547379
-
-          mkdir -p baseline/build
-          cp -a build/kernel baseline/build/kernel
-          for script in _setup_env.sh build.sh build_abi.sh build_test.sh build_utils.sh config.sh envsetup.sh multi-switcher.sh; do
-            ln -s "kernel/$script" "baseline/build/$script"
-          done
-          ln -s kernel/abi baseline/build/abi
-          ln -s "$GITHUB_WORKSPACE/prebuilts" baseline/prebuilts
 
       - name: Prepare runner resources for FullLTO
         run: |
@@ -261,16 +262,9 @@ jobs:
           EOF
 
           rm -rf "$OUT_DIR"
-          baseline_out="$GITHUB_WORKSPACE/out-baseline"
-          (
-            cd baseline
-            OUT_DIR="$baseline_out" \
-              DIST_DIR="$baseline_out/dist" \
-              build/build_abi.sh --nodiff "CC=ccache clang"
-          )
           build/build_abi.sh --nodiff "CC=ccache clang"
           build/abi/diff_abi --abi-tool libabigail \
-            --baseline "$baseline_out/dist/abi.xml" \
+            --baseline "$RUNNER_TEMP/kmi-baseline/KMI-ABI.xml" \
             --new "$DIST_DIR/abi.xml" \
             --report "$DIST_DIR/KMI-vs-base.report"
           ccache --show-stats
