@@ -169,6 +169,24 @@ static struct cgroup_pids_ext cgrp_dfl_root_pids_ext;
 static struct css_set_pids_ext init_css_set_pids_ext = {
 	.owner = &init_css_set,
 };
+
+struct css_set_pids_ext *css_set_pids_ext(struct css_set *cset)
+{
+	if (cset == &init_css_set)
+		return &init_css_set_pids_ext;
+
+	return (struct css_set_pids_ext *)(cset + 1);
+}
+
+struct cgroup_pids_ext *cgroup_pids_ext(struct cgroup *cgrp)
+{
+	if (cgrp == &cgrp_dfl_root.cgrp)
+		return &cgrp_dfl_root_pids_ext;
+	if (!cgroup_parent(cgrp))
+		return (struct cgroup_pids_ext *)(cgrp->root + 1);
+
+	return (struct cgroup_pids_ext *)(cgrp->ancestor_ids + cgrp->level + 1);
+}
 #endif
 
 /* the default hierarchy */
@@ -1260,7 +1278,6 @@ static struct css_set *find_css_set(struct css_set *old_cset,
 
 		ext->owner = cset;
 		INIT_LIST_HEAD(&ext->e_cset_node);
-		css_set_set_pids_ext(cset, ext);
 	}
 #endif
 
@@ -5513,9 +5530,6 @@ static struct cgroup *cgroup_create(struct cgroup *parent, const char *name,
 	cgrp = kzalloc(alloc_size, GFP_KERNEL);
 	if (!cgrp)
 		return ERR_PTR(-ENOMEM);
-#if IS_ENABLED(CONFIG_CGROUP_PIDS)
-	cgroup_set_pids_ext(cgrp, (void *)cgrp + cgrp_size);
-#endif
 
 	ret = percpu_ref_init(&cgrp->self.refcnt, css_release, 0, GFP_KERNEL);
 	if (ret)
@@ -5533,11 +5547,10 @@ static struct cgroup *cgroup_create(struct cgroup *parent, const char *name,
 	}
 	cgrp->kn = kn;
 
-	init_cgroup_housekeeping(cgrp);
-
 	cgrp->self.parent = &parent->self;
 	cgrp->root = root;
 	cgrp->level = level;
+	init_cgroup_housekeeping(cgrp);
 
 	ret = psi_cgroup_alloc(cgrp);
 	if (ret)
@@ -5965,8 +5978,6 @@ int __init cgroup_init_early(void)
 
 	ctx.root = &cgrp_dfl_root;
 #if IS_ENABLED(CONFIG_CGROUP_PIDS)
-	cgroup_set_pids_ext(&cgrp_dfl_root.cgrp, &cgrp_dfl_root_pids_ext);
-	css_set_set_pids_ext(&init_css_set, &init_css_set_pids_ext);
 	INIT_LIST_HEAD(&init_css_set_pids_ext.e_cset_node);
 #endif
 	init_cgroup_root(&ctx);

@@ -218,9 +218,6 @@ struct css_set {
 
 	/* reference count */
 	refcount_t refcount;
-#if IS_ENABLED(CONFIG_CGROUP_PIDS)
-	u32 pids_ext_low;
-#endif
 
 	/*
 	 * For a domain cgroup, the following points to self.  If threaded,
@@ -235,9 +232,6 @@ struct css_set {
 
 	/* internal task count, protected by css_set_lock */
 	int nr_tasks;
-#if IS_ENABLED(CONFIG_CGROUP_PIDS)
-	u32 pids_ext_high;
-#endif
 
 	/*
 	 * Lists running through all tasks using this cgroup group.
@@ -305,22 +299,7 @@ struct css_set {
 };
 
 #if IS_ENABLED(CONFIG_CGROUP_PIDS)
-static inline struct css_set_pids_ext *css_set_pids_ext(struct css_set *cset)
-{
-	u64 value = ((u64)READ_ONCE(cset->pids_ext_high) << 32) |
-		    READ_ONCE(cset->pids_ext_low);
-
-	return (struct css_set_pids_ext *)(unsigned long)value;
-}
-
-static inline void css_set_set_pids_ext(struct css_set *cset,
-					struct css_set_pids_ext *ext)
-{
-	u64 value = (unsigned long)ext;
-
-	WRITE_ONCE(cset->pids_ext_low, lower_32_bits(value));
-	WRITE_ONCE(cset->pids_ext_high, upper_32_bits(value));
-}
+struct css_set_pids_ext *css_set_pids_ext(struct css_set *cset);
 #endif
 
 static inline bool css_set_uses_ext_ssid(int ssid)
@@ -496,9 +475,6 @@ struct cgroup {
 	int nr_populated_threaded_children;
 
 	int nr_threaded_children;	/* # of live threaded child cgroups */
-#if IS_ENABLED(CONFIG_CGROUP_PIDS)
-	u32 pids_ext_low;
-#endif
 
 	struct kernfs_node *kn;		/* cgroup kernfs entry */
 	struct cgroup_file procs_file;	/* handle for "cgroup.procs" */
@@ -579,31 +555,13 @@ struct cgroup {
 
 	/* Used to store internal freezer state */
 	struct cgroup_freezer_state freezer;
-#if IS_ENABLED(CONFIG_CGROUP_PIDS)
-	u32 pids_ext_high;
-#endif
 
 	/* ids of the ancestors at each level including self */
 	u64 ancestor_ids[];
 };
 
 #if IS_ENABLED(CONFIG_CGROUP_PIDS)
-static inline struct cgroup_pids_ext *cgroup_pids_ext(struct cgroup *cgrp)
-{
-	u64 value = ((u64)READ_ONCE(cgrp->pids_ext_high) << 32) |
-		    READ_ONCE(cgrp->pids_ext_low);
-
-	return (struct cgroup_pids_ext *)(unsigned long)value;
-}
-
-static inline void cgroup_set_pids_ext(struct cgroup *cgrp,
-				       struct cgroup_pids_ext *ext)
-{
-	u64 value = (unsigned long)ext;
-
-	WRITE_ONCE(cgrp->pids_ext_low, lower_32_bits(value));
-	WRITE_ONCE(cgrp->pids_ext_high, upper_32_bits(value));
-}
+struct cgroup_pids_ext *cgroup_pids_ext(struct cgroup *cgrp);
 #endif
 
 static inline struct cgroup_subsys_state __rcu **cgroup_subsys_ptr(

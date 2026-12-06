@@ -9586,6 +9586,32 @@ EXPORT_SYMBOL_GPL(task_groups);
 static struct kmem_cache *task_group_cache __read_mostly;
 #endif
 
+#ifdef CONFIG_CGROUP_SCHED
+struct cfs_bandwidth_state *tg_cfs_bandwidth(struct task_group *tg)
+{
+#ifdef CONFIG_CFS_BANDWIDTH
+	if (tg == &root_task_group)
+		return &root_cfs_bandwidth;
+
+	return (struct cfs_bandwidth_state *)(tg + 1);
+#else
+	return NULL;
+#endif
+}
+
+struct cfs_rq_bandwidth *cfs_rq_bandwidth(struct cfs_rq *cfs_rq)
+{
+#ifdef CONFIG_CFS_BANDWIDTH
+	if (cfs_rq->tg == &root_task_group)
+		return per_cpu_ptr(&root_cfs_rq_bandwidth, cfs_rq->rq->cpu);
+
+	return (struct cfs_rq_bandwidth *)(cfs_rq + 1);
+#else
+	return NULL;
+#endif
+}
+#endif
+
 DECLARE_PER_CPU(cpumask_var_t, load_balance_mask);
 DECLARE_PER_CPU(cpumask_var_t, select_idle_mask);
 
@@ -9621,9 +9647,6 @@ void __init sched_init(void)
 		ptr += nr_cpu_ids * sizeof(void **);
 
 		root_task_group.shares = ROOT_TASK_GROUP_LOAD;
-#ifdef CONFIG_CFS_BANDWIDTH
-		root_task_group.cfs_bandwidth_state = &root_cfs_bandwidth;
-#endif
 		init_cfs_bandwidth(tg_cfs_bandwidth(&root_task_group));
 #endif /* CONFIG_FAIR_GROUP_SCHED */
 #ifdef CONFIG_RT_GROUP_SCHED
@@ -9657,7 +9680,13 @@ void __init sched_init(void)
 #endif /* CONFIG_RT_GROUP_SCHED */
 
 #ifdef CONFIG_CGROUP_SCHED
+#ifdef CONFIG_CFS_BANDWIDTH
+	task_group_cache = kmem_cache_create("task_group",
+			sizeof(struct task_group) +
+			sizeof(struct cfs_bandwidth_state), 0, SLAB_PANIC, NULL);
+#else
 	task_group_cache = KMEM_CACHE(task_group, 0);
+#endif
 
 	list_add(&root_task_group.list, &task_groups);
 	INIT_LIST_HEAD(&root_task_group.children);
@@ -9669,13 +9698,13 @@ void __init sched_init(void)
 		struct rq *rq;
 
 		rq = cpu_rq(i);
+#ifdef CONFIG_SMP
+		rq->cpu = i;
+#endif
 		raw_spin_lock_init(&rq->__lock);
 		rq->nr_running = 0;
 		rq->calc_load_active = 0;
 		rq->calc_load_update = jiffies + LOAD_FREQ;
-#ifdef CONFIG_CFS_BANDWIDTH
-		rq->cfs.cfs_bandwidth = &per_cpu(root_cfs_rq_bandwidth, i);
-#endif
 		init_cfs_rq(&rq->cfs);
 		init_rt_rq(&rq->rt);
 		init_dl_rq(&rq->dl);
@@ -9716,7 +9745,6 @@ void __init sched_init(void)
 		rq->active_balance = 0;
 		rq->next_balance = jiffies;
 		rq->push_cpu = 0;
-		rq->cpu = i;
 		rq->online = 0;
 		rq->idle_stamp = 0;
 		rq->avg_idle = 2*sysctl_sched_migration_cost;
@@ -10697,10 +10725,10 @@ static int tg_set_cfs_bandwidth(struct task_group *tg, u64 period, u64 quota,
 		struct rq_flags rf;
 
 		rq_lock_irq(rq, &rf);
-		cfs_rq->cfs_bandwidth->runtime_enabled = runtime_enabled;
-		cfs_rq->cfs_bandwidth->runtime_remaining = 0;
+		cfs_rq_bandwidth(cfs_rq)->runtime_enabled = runtime_enabled;
+		cfs_rq_bandwidth(cfs_rq)->runtime_remaining = 0;
 
-		if (cfs_rq->cfs_bandwidth->throttled)
+		if (cfs_rq_bandwidth(cfs_rq)->throttled)
 			unthrottle_cfs_rq(cfs_rq);
 		rq_unlock_irq(rq, &rf);
 	}

@@ -478,23 +478,13 @@ struct task_group {
 #endif
 
 	ANDROID_KABI_RESERVE(1);
-#ifdef CONFIG_CFS_BANDWIDTH
-	ANDROID_KABI_USE(2, struct cfs_bandwidth_state *cfs_bandwidth_state);
-#else
 	ANDROID_KABI_RESERVE(2);
-#endif
 	ANDROID_KABI_RESERVE(3);
 	ANDROID_KABI_RESERVE(4);
 };
 
-static inline struct cfs_bandwidth_state *tg_cfs_bandwidth(struct task_group *tg)
-{
-#ifdef CONFIG_CFS_BANDWIDTH
-	return tg->cfs_bandwidth_state;
-#else
-	return NULL;
-#endif
-}
+struct cfs_bandwidth_state *tg_cfs_bandwidth(struct task_group *tg);
+struct cfs_rq_bandwidth *cfs_rq_bandwidth(struct cfs_rq *cfs_rq);
 
 #ifdef CONFIG_FAIR_GROUP_SCHED
 #define ROOT_TASK_GROUP_LOAD	NICE_0_LOAD
@@ -666,9 +656,6 @@ struct cfs_rq {
 	/* Locally cached copy of our task_group's idle value */
 	int			idle;
 
-#ifdef CONFIG_CFS_BANDWIDTH
-	struct cfs_rq_bandwidth *cfs_bandwidth;
-#endif /* CONFIG_CFS_BANDWIDTH */
 #endif /* CONFIG_FAIR_GROUP_SCHED */
 };
 

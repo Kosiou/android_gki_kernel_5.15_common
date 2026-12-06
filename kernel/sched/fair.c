@@ -4932,7 +4932,7 @@ static int __assign_cfs_rq_runtime(struct cfs_bandwidth_state *cfs_b,
 	lockdep_assert_held(&cfs_b->lock);
 
 	/* note: this is a positive sum as runtime_remaining <= 0 */
-	min_amount = target_runtime - cfs_rq->cfs_bandwidth->runtime_remaining;
+	min_amount = target_runtime - cfs_rq_bandwidth(cfs_rq)->runtime_remaining;
 
 	if (cfs_b->quota == RUNTIME_INF)
 		amount = min_amount;
@@ -4946,9 +4946,9 @@ static int __assign_cfs_rq_runtime(struct cfs_bandwidth_state *cfs_b,
 		}
 	}
 
-	cfs_rq->cfs_bandwidth->runtime_remaining += amount;
+	cfs_rq_bandwidth(cfs_rq)->runtime_remaining += amount;
 
-	return cfs_rq->cfs_bandwidth->runtime_remaining > 0;
+	return cfs_rq_bandwidth(cfs_rq)->runtime_remaining > 0;
 }
 
 /* returns 0 on failure to allocate runtime */
@@ -4967,12 +4967,12 @@ static int assign_cfs_rq_runtime(struct cfs_rq *cfs_rq)
 static void __account_cfs_rq_runtime(struct cfs_rq *cfs_rq, u64 delta_exec)
 {
 	/* dock delta_exec before expiring quota (as it could span periods) */
-	cfs_rq->cfs_bandwidth->runtime_remaining -= delta_exec;
+	cfs_rq_bandwidth(cfs_rq)->runtime_remaining -= delta_exec;
 
-	if (likely(cfs_rq->cfs_bandwidth->runtime_remaining > 0))
+	if (likely(cfs_rq_bandwidth(cfs_rq)->runtime_remaining > 0))
 		return;
 
-	if (cfs_rq->cfs_bandwidth->throttled)
+	if (cfs_rq_bandwidth(cfs_rq)->throttled)
 		return;
 	/*
 	 * if we're unable to extend our runtime we resched so that the active
@@ -4985,7 +4985,7 @@ static void __account_cfs_rq_runtime(struct cfs_rq *cfs_rq, u64 delta_exec)
 static __always_inline
 void account_cfs_rq_runtime(struct cfs_rq *cfs_rq, u64 delta_exec)
 {
-	if (!cfs_bandwidth_used() || !cfs_rq->cfs_bandwidth->runtime_enabled)
+	if (!cfs_bandwidth_used() || !cfs_rq_bandwidth(cfs_rq)->runtime_enabled)
 		return;
 
 	__account_cfs_rq_runtime(cfs_rq, delta_exec);
@@ -4993,13 +4993,13 @@ void account_cfs_rq_runtime(struct cfs_rq *cfs_rq, u64 delta_exec)
 
 static inline int cfs_rq_throttled(struct cfs_rq *cfs_rq)
 {
-	return cfs_bandwidth_used() && cfs_rq->cfs_bandwidth->throttled;
+	return cfs_bandwidth_used() && cfs_rq_bandwidth(cfs_rq)->throttled;
 }
 
 /* check whether cfs_rq, or any parent, is throttled */
 static inline int throttled_hierarchy(struct cfs_rq *cfs_rq)
 {
-	return cfs_bandwidth_used() && cfs_rq->cfs_bandwidth->throttle_count;
+	return cfs_bandwidth_used() && cfs_rq_bandwidth(cfs_rq)->throttle_count;
 }
 
 /*
@@ -5024,11 +5024,11 @@ static int tg_unthrottle_up(struct task_group *tg, void *data)
 	struct rq *rq = data;
 	struct cfs_rq *cfs_rq = tg->cfs_rq[cpu_of(rq)];
 
-	cfs_rq->cfs_bandwidth->throttle_count--;
-	if (!cfs_rq->cfs_bandwidth->throttle_count) {
-		cfs_rq->cfs_bandwidth->throttled_clock_pelt_time +=
+	cfs_rq_bandwidth(cfs_rq)->throttle_count--;
+	if (!cfs_rq_bandwidth(cfs_rq)->throttle_count) {
+		cfs_rq_bandwidth(cfs_rq)->throttled_clock_pelt_time +=
 			rq_clock_task_mult(rq) -
-			cfs_rq->cfs_bandwidth->throttled_clock_pelt;
+			cfs_rq_bandwidth(cfs_rq)->throttled_clock_pelt;
 
 		/* Add cfs_rq with load or one or more already running entities to the list */
 		if (!cfs_rq_is_decayed(cfs_rq) || cfs_rq->nr_running)
@@ -5044,11 +5044,11 @@ static int tg_throttle_down(struct task_group *tg, void *data)
 	struct cfs_rq *cfs_rq = tg->cfs_rq[cpu_of(rq)];
 
 	/* group is entering throttled state, stop time */
-	if (!cfs_rq->cfs_bandwidth->throttle_count) {
-		cfs_rq->cfs_bandwidth->throttled_clock_pelt = rq_clock_task_mult(rq);
+	if (!cfs_rq_bandwidth(cfs_rq)->throttle_count) {
+		cfs_rq_bandwidth(cfs_rq)->throttled_clock_pelt = rq_clock_task_mult(rq);
 		list_del_leaf_cfs_rq(cfs_rq);
 	}
-	cfs_rq->cfs_bandwidth->throttle_count++;
+	cfs_rq_bandwidth(cfs_rq)->throttle_count++;
 
 	return 0;
 }
@@ -5073,7 +5073,7 @@ static bool throttle_cfs_rq(struct cfs_rq *cfs_rq)
 		 */
 		dequeue = 0;
 	} else {
-		list_add_tail_rcu(&cfs_rq->cfs_bandwidth->throttled_list,
+		list_add_tail_rcu(&cfs_rq_bandwidth(cfs_rq)->throttled_list,
 				  &cfs_b->throttled_cfs_rq);
 	}
 	raw_spin_unlock(&cfs_b->lock);
@@ -5135,8 +5135,8 @@ done:
 	 * Note: distribution will already see us throttled via the
 	 * throttled-list.  rq->lock protects completion.
 	 */
-	cfs_rq->cfs_bandwidth->throttled = 1;
-	cfs_rq->cfs_bandwidth->throttled_clock = rq_clock(rq);
+	cfs_rq_bandwidth(cfs_rq)->throttled = 1;
+	cfs_rq_bandwidth(cfs_rq)->throttled_clock = rq_clock(rq);
 	return true;
 }
 
@@ -5149,14 +5149,14 @@ void unthrottle_cfs_rq(struct cfs_rq *cfs_rq)
 
 	se = cfs_rq->tg->se[cpu_of(rq)];
 
-	cfs_rq->cfs_bandwidth->throttled = 0;
+	cfs_rq_bandwidth(cfs_rq)->throttled = 0;
 
 	update_rq_clock(rq);
 
 	raw_spin_lock(&cfs_b->lock);
 	cfs_b->throttled_time +=
-		rq_clock(rq) - cfs_rq->cfs_bandwidth->throttled_clock;
-	list_del_rcu(&cfs_rq->cfs_bandwidth->throttled_list);
+		rq_clock(rq) - cfs_rq_bandwidth(cfs_rq)->throttled_clock;
+	list_del_rcu(&cfs_rq_bandwidth(cfs_rq)->throttled_list);
 	raw_spin_unlock(&cfs_b->lock);
 
 	/* update hierarchical throttle state */
@@ -5255,20 +5255,20 @@ static void distribute_cfs_runtime(struct cfs_bandwidth_state *cfs_b)
 			goto next;
 
 		/* By the above check, this should never be true */
-		SCHED_WARN_ON(cfs_rq->cfs_bandwidth->runtime_remaining > 0);
+		SCHED_WARN_ON(cfs_rq_bandwidth(cfs_rq)->runtime_remaining > 0);
 
 		raw_spin_lock(&cfs_b->lock);
-		runtime = -cfs_rq->cfs_bandwidth->runtime_remaining + 1;
+		runtime = -cfs_rq_bandwidth(cfs_rq)->runtime_remaining + 1;
 		if (runtime > cfs_b->runtime)
 			runtime = cfs_b->runtime;
 		cfs_b->runtime -= runtime;
 		remaining = cfs_b->runtime;
 		raw_spin_unlock(&cfs_b->lock);
 
-		cfs_rq->cfs_bandwidth->runtime_remaining += runtime;
+		cfs_rq_bandwidth(cfs_rq)->runtime_remaining += runtime;
 
 		/* we check whether we're throttled above */
-		if (cfs_rq->cfs_bandwidth->runtime_remaining > 0)
+		if (cfs_rq_bandwidth(cfs_rq)->runtime_remaining > 0)
 			unthrottle_cfs_rq(cfs_rq);
 
 next:
@@ -5396,7 +5396,7 @@ static void start_cfs_slack_bandwidth(struct cfs_bandwidth_state *cfs_b)
 static void __return_cfs_rq_runtime(struct cfs_rq *cfs_rq)
 {
 	struct cfs_bandwidth_state *cfs_b = tg_cfs_bandwidth(cfs_rq->tg);
-	s64 slack_runtime = cfs_rq->cfs_bandwidth->runtime_remaining -
+	s64 slack_runtime = cfs_rq_bandwidth(cfs_rq)->runtime_remaining -
 			    min_cfs_rq_runtime;
 
 	if (slack_runtime <= 0)
@@ -5414,7 +5414,7 @@ static void __return_cfs_rq_runtime(struct cfs_rq *cfs_rq)
 	raw_spin_unlock(&cfs_b->lock);
 
 	/* even if it's not valid for return we don't want to try again */
-	cfs_rq->cfs_bandwidth->runtime_remaining -= slack_runtime;
+	cfs_rq_bandwidth(cfs_rq)->runtime_remaining -= slack_runtime;
 }
 
 static __always_inline void return_cfs_rq_runtime(struct cfs_rq *cfs_rq)
@@ -5422,7 +5422,7 @@ static __always_inline void return_cfs_rq_runtime(struct cfs_rq *cfs_rq)
 	if (!cfs_bandwidth_used())
 		return;
 
-	if (!cfs_rq->cfs_bandwidth->runtime_enabled || cfs_rq->nr_running)
+	if (!cfs_rq_bandwidth(cfs_rq)->runtime_enabled || cfs_rq->nr_running)
 		return;
 
 	__return_cfs_rq_runtime(cfs_rq);
@@ -5468,7 +5468,7 @@ static void check_enqueue_throttle(struct cfs_rq *cfs_rq)
 		return;
 
 	/* an active group must be handled by the update_curr()->put() path */
-	if (!cfs_rq->cfs_bandwidth->runtime_enabled || cfs_rq->curr)
+	if (!cfs_rq_bandwidth(cfs_rq)->runtime_enabled || cfs_rq->curr)
 		return;
 
 	/* ensure the group is not already throttled */
@@ -5477,7 +5477,7 @@ static void check_enqueue_throttle(struct cfs_rq *cfs_rq)
 
 	/* update runtime allocation */
 	account_cfs_rq_runtime(cfs_rq, 0);
-	if (cfs_rq->cfs_bandwidth->runtime_remaining <= 0)
+	if (cfs_rq_bandwidth(cfs_rq)->runtime_remaining <= 0)
 		throttle_cfs_rq(cfs_rq);
 }
 
@@ -5494,9 +5494,9 @@ static void sync_throttle(struct task_group *tg, int cpu)
 	cfs_rq = tg->cfs_rq[cpu];
 	pcfs_rq = tg->parent->cfs_rq[cpu];
 
-	cfs_rq->cfs_bandwidth->throttle_count =
-		pcfs_rq->cfs_bandwidth->throttle_count;
-	cfs_rq->cfs_bandwidth->throttled_clock_pelt =
+	cfs_rq_bandwidth(cfs_rq)->throttle_count =
+		cfs_rq_bandwidth(pcfs_rq)->throttle_count;
+	cfs_rq_bandwidth(cfs_rq)->throttled_clock_pelt =
 		rq_clock_task_mult(cpu_rq(cpu));
 }
 
@@ -5506,8 +5506,8 @@ static bool check_cfs_rq_runtime(struct cfs_rq *cfs_rq)
 	if (!cfs_bandwidth_used())
 		return false;
 
-	if (likely(!cfs_rq->cfs_bandwidth->runtime_enabled ||
-		   cfs_rq->cfs_bandwidth->runtime_remaining > 0))
+	if (likely(!cfs_rq_bandwidth(cfs_rq)->runtime_enabled ||
+		   cfs_rq_bandwidth(cfs_rq)->runtime_remaining > 0))
 		return false;
 
 	/*
@@ -5609,8 +5609,8 @@ void init_cfs_bandwidth(struct cfs_bandwidth_state *cfs_b)
 
 static void init_cfs_rq_runtime(struct cfs_rq *cfs_rq)
 {
-	cfs_rq->cfs_bandwidth->runtime_enabled = 0;
-	INIT_LIST_HEAD(&cfs_rq->cfs_bandwidth->throttled_list);
+	cfs_rq_bandwidth(cfs_rq)->runtime_enabled = 0;
+	INIT_LIST_HEAD(&cfs_rq_bandwidth(cfs_rq)->throttled_list);
 }
 
 void start_cfs_bandwidth(struct cfs_bandwidth_state *cfs_b)
@@ -5655,7 +5655,7 @@ static void __maybe_unused update_runtime_enabled(struct rq *rq)
 		struct cfs_rq *cfs_rq = tg->cfs_rq[cpu_of(rq)];
 
 		raw_spin_lock(&cfs_b->lock);
-		cfs_rq->cfs_bandwidth->runtime_enabled = cfs_b->quota != RUNTIME_INF;
+		cfs_rq_bandwidth(cfs_rq)->runtime_enabled = cfs_b->quota != RUNTIME_INF;
 		raw_spin_unlock(&cfs_b->lock);
 	}
 	rcu_read_unlock();
@@ -5672,19 +5672,19 @@ static void __maybe_unused unthrottle_offline_cfs_rqs(struct rq *rq)
 	list_for_each_entry_rcu(tg, &task_groups, list) {
 		struct cfs_rq *cfs_rq = tg->cfs_rq[cpu_of(rq)];
 
-		if (!cfs_rq->cfs_bandwidth->runtime_enabled)
+		if (!cfs_rq_bandwidth(cfs_rq)->runtime_enabled)
 			continue;
 
 		/*
 		 * clock_task is not advancing so we just need to make sure
 		 * there's some valid quota amount
 		 */
-		cfs_rq->cfs_bandwidth->runtime_remaining = 1;
+		cfs_rq_bandwidth(cfs_rq)->runtime_remaining = 1;
 		/*
 		 * Offline rq is schedulable till CPU is completely disabled
 		 * in take_cpu_down(), so we prevent new cfs throttling here.
 		 */
-		cfs_rq->cfs_bandwidth->runtime_enabled = 0;
+		cfs_rq_bandwidth(cfs_rq)->runtime_enabled = 0;
 
 		if (cfs_rq_throttled(cfs_rq))
 			unthrottle_cfs_rq(cfs_rq);
@@ -11751,9 +11751,6 @@ static void set_next_task_fair(struct rq *rq, struct task_struct *p, bool first)
 
 void init_cfs_rq(struct cfs_rq *cfs_rq)
 {
-#ifdef CONFIG_CFS_BANDWIDTH
-	cfs_rq->cfs_bandwidth->cfs_rq = cfs_rq;
-#endif
 	cfs_rq->tasks_timeline = RB_ROOT_CACHED;
 	cfs_rq->min_vruntime = (u64)(-(1LL << 20));
 #ifndef CONFIG_64BIT
@@ -11811,10 +11808,6 @@ void free_fair_sched_group(struct task_group *tg)
 
 	kfree(tg->cfs_rq);
 	kfree(tg->se);
-#ifdef CONFIG_CFS_BANDWIDTH
-	kfree(tg->cfs_bandwidth_state);
-	tg->cfs_bandwidth_state = NULL;
-#endif
 }
 
 int alloc_fair_sched_group(struct task_group *tg, struct task_group *parent)
@@ -11829,26 +11822,22 @@ int alloc_fair_sched_group(struct task_group *tg, struct task_group *parent)
 	tg->se = kcalloc(nr_cpu_ids, sizeof(se), GFP_KERNEL);
 	if (!tg->se)
 		goto err;
-#ifdef CONFIG_CFS_BANDWIDTH
-	tg->cfs_bandwidth_state = kzalloc(sizeof(*tg->cfs_bandwidth_state),
-					  GFP_KERNEL);
-	if (!tg->cfs_bandwidth_state)
-		goto err;
-#endif
 
 	tg->shares = NICE_0_LOAD;
 
 	init_cfs_bandwidth(tg_cfs_bandwidth(tg));
 
 	for_each_possible_cpu(i) {
+#ifdef CONFIG_CFS_BANDWIDTH
 		cfs_rq = kzalloc_node(sizeof(struct cfs_rq) +
 				      sizeof(struct cfs_rq_bandwidth),
 				      GFP_KERNEL, cpu_to_node(i));
+#else
+		cfs_rq = kzalloc_node(sizeof(struct cfs_rq),
+				      GFP_KERNEL, cpu_to_node(i));
+#endif
 		if (!cfs_rq)
 			goto err;
-#ifdef CONFIG_CFS_BANDWIDTH
-		cfs_rq->cfs_bandwidth = (void *)(cfs_rq + 1);
-#endif
 
 		se = kzalloc_node(sizeof(struct sched_entity),
 				  GFP_KERNEL, cpu_to_node(i));
@@ -11921,6 +11910,9 @@ void init_tg_cfs_entry(struct task_group *tg, struct cfs_rq *cfs_rq,
 
 	cfs_rq->tg = tg;
 	cfs_rq->rq = rq;
+#ifdef CONFIG_CFS_BANDWIDTH
+	cfs_rq_bandwidth(cfs_rq)->cfs_rq = cfs_rq;
+#endif
 	init_cfs_rq_runtime(cfs_rq);
 
 	tg->cfs_rq[cpu] = cfs_rq;
