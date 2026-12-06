@@ -187,6 +187,40 @@ jobs:
           grep -qx 'CONFIG_ARM64=y' out/.config
           grep -qx 'CONFIG_LTO_CLANG_FULL=y' out/.config
           grep -qx 'CONFIG_CFI_CLANG=y' out/.config
+          droidspaces_configs=(
+            CONFIG_SYSVIPC
+            CONFIG_POSIX_MQUEUE
+            CONFIG_IPC_NS
+            CONFIG_PID_NS
+            CONFIG_DEVTMPFS
+            CONFIG_NETFILTER_XT_MATCH_ADDRTYPE
+            CONFIG_USER_NS
+            CONFIG_IP6_NF_NAT
+            CONFIG_IP6_NF_TARGET_MASQUERADE
+            CONFIG_MACVLAN
+            CONFIG_IP_NF_TARGET_REJECT
+            CONFIG_IP6_NF_TARGET_REJECT
+            CONFIG_NETFILTER_XT_TARGET_LOG
+            CONFIG_NETFILTER_XT_MATCH_RECENT
+            CONFIG_IP_SET
+            CONFIG_IP_SET_HASH_IP
+            CONFIG_IP_SET_HASH_NET
+            CONFIG_NETFILTER_XT_SET
+            CONFIG_TMPFS_POSIX_ACL
+            CONFIG_TMPFS_XATTR
+          )
+          for symbol in "${droidspaces_configs[@]}"; do
+            if ! grep -qx "$symbol=y" out/.config; then
+              echo "::error::$symbol is required for Droidspaces 7.2.0 but is not enabled"
+              exit 1
+            fi
+          done
+          for symbol in CONFIG_CFS_BANDWIDTH CONFIG_CGROUP_PIDS; do
+            if ! grep -qx "# $symbol is not set" out/.config; then
+              echo "::error::$symbol must stay disabled to preserve GKI KMI compatibility"
+              exit 1
+            fi
+          done
           make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 CC="ccache clang" Image.gz
           ccache --show-stats
 
