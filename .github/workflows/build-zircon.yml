@@ -300,10 +300,10 @@ jobs:
           set_perm_recursive 0 0 755 644 $ramdisk/*;
           set_perm_recursive 0 0 750 750 $ramdisk/init* $ramdisk/sbin;
           }
-          block=boot;
-          is_slot_device=1;
-          ramdisk_compression=auto;
-          patch_vbmeta_flag=auto;
+          BLOCK=boot;
+          IS_SLOT_DEVICE=1;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=auto;
           . tools/ak3-core.sh && attributes;
           if [ -L "/dev/block/bootdevice/by-name/init_boot_a" -o -L "/dev/block/by-name/init_boot_a" ]; then
               split_boot
