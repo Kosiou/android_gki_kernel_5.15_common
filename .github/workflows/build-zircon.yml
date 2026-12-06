@@ -200,16 +200,68 @@ jobs:
           cache_tag=ci-ccache-store
           cache_base=ccache-zircon.tar.zst
           archive="$RUNNER_TEMP/$cache_base"
+          parts_dir="$RUNNER_TEMP/ccache-upload-parts"
           rm -f "$archive" "$archive".part.* "$RUNNER_TEMP/$cache_base.manifest"
+          mkdir -p "$parts_dir"
 
-          tar --zstd -cf "$archive" -C "$CCACHE_DIR" .
-          split -b 1900m -d -a 3 "$archive" "$archive.part."
+          if ! release_assets=$(gh release view "$cache_tag" --repo "$GITHUB_REPOSITORY" --json assets); then
+            echo "::warning::Could not inspect ccache release assets. Skipping cache upload."
+            exit 0
+          fi
+          if jq -e --arg manifest "$cache_base.manifest" '.assets | any(.name == $manifest)' <<<"$release_assets" >/dev/null; then
+            if ! gh release delete-asset "$cache_tag" "$cache_base.manifest" --repo "$GITHUB_REPOSITORY" --yes; then
+              echo "::warning::Could not invalidate the old ccache manifest. Skipping cache upload."
+              exit 0
+            fi
+          fi
+
+          if ! tar --zstd -cf "$archive" -C "$CCACHE_DIR" . || ! split -b 1900m -d -a 3 "$archive" "$archive.part."; then
+            echo "::warning::Could not create the ccache archive. The kernel build result is unaffected."
+            exit 0
+          fi
           part_count=$(find "$RUNNER_TEMP" -maxdepth 1 -type f -name "$cache_base.part.*" | wc -l)
+          if ! [[ "$part_count" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::warning::No ccache archive parts were created. Skipping cache upload."
+            exit 0
+          fi
           printf '%s\n' "$part_count" > "$RUNNER_TEMP/$cache_base.manifest"
 
-          if ! gh release upload "$cache_tag" "$RUNNER_TEMP/$cache_base.manifest" "$archive".part.* --repo "$GITHUB_REPOSITORY" --clobber; then
-            echo "::warning::Could not save persistent ccache. The kernel build result is unaffected."
+          for part_path in "$archive".part.*; do
+            part_name=$(basename "$part_path")
+            expected_size=$(stat -c '%s' "$part_path")
+            if ! gh release upload "$cache_tag" "$part_path" --repo "$GITHUB_REPOSITORY" --clobber; then
+              echo "::warning::Could not upload $part_name. The next build will start with an empty ccache."
+              exit 0
+            fi
+
+            if ! actual_size=$(PART_NAME="$part_name" gh api "repos/$GITHUB_REPOSITORY/releases/tags/$cache_tag" --jq '.assets[] | select(.name == env.PART_NAME) | .size'); then
+              echo "::warning::Could not verify uploaded $part_name. Skipping cache manifest."
+              exit 0
+            fi
+            if [ "$actual_size" != "$expected_size" ]; then
+              echo "::warning::Uploaded $part_name has size $actual_size, expected $expected_size. Skipping cache manifest."
+              exit 0
+            fi
+            echo "Verified $part_name ($actual_size bytes)."
+          done
+
+          manifest_path="$RUNNER_TEMP/$cache_base.manifest"
+          if ! gh release upload "$cache_tag" "$manifest_path" --repo "$GITHUB_REPOSITORY" --clobber; then
+            echo "::warning::Could not publish the ccache manifest. The next build will start with an empty ccache."
+            exit 0
           fi
+
+          if ! gh release download "$cache_tag" --repo "$GITHUB_REPOSITORY" --pattern "$cache_base.manifest" --dir "$parts_dir"; then
+            echo "::warning::Could not verify the published ccache manifest. Removing it to prevent a partial restore."
+            gh release delete-asset "$cache_tag" "$cache_base.manifest" --repo "$GITHUB_REPOSITORY" --yes || true
+            exit 0
+          fi
+          if ! cmp -s "$manifest_path" "$parts_dir/$cache_base.manifest"; then
+            echo "::warning::Published ccache manifest differs from the local manifest. Removing it to prevent a partial restore."
+            gh release delete-asset "$cache_tag" "$cache_base.manifest" --repo "$GITHUB_REPOSITORY" --yes || true
+            exit 0
+          fi
+          echo "Verified ccache manifest with $part_count part(s)."
 
       - name: Check out AnyKernel3
         uses: actions/checkout@v4
