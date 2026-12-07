@@ -743,6 +743,7 @@ CONFIG_NETFILTER_XT_MATCH_ADDRTYPE=y
 
 # Enable user namespaces for sandboxing and Docker-compatible containers.
 CONFIG_USER_NS=y
+CONFIG_NTSYNC=y
 
 # Optional Droidspaces networking modes and firewall tools.
 CONFIG_IP6_NF_NAT=y

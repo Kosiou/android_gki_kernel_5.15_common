@@ -307,6 +307,7 @@ jobs:
             CONFIG_DEVTMPFS
             CONFIG_NETFILTER_XT_MATCH_ADDRTYPE
             CONFIG_USER_NS
+            CONFIG_NTSYNC
             CONFIG_IP6_NF_NAT
             CONFIG_IP6_NF_TARGET_MASQUERADE
             CONFIG_MACVLAN
