@@ -916,6 +916,15 @@ config ANON_VMA_NAME
 	  area from being merged with adjacent virtual memory areas due to the
 	  difference in their name.
 
+config KCOMPRESSD
+	bool "Asynchronous swap compression"
+	depends on SWAP
+	help
+	  Offload anonymous page writes from kswapd to a per-node kcompressd
+	  thread when using synchronous swap devices such as zram. This also
+	  works with Multi-Gen LRU. The maximum queue depth defaults to 24 pages
+	  and can be adjusted through vm.kcompressd, from 0 (disabled) to 256.
+
 # multi-gen LRU {
 config LRU_GEN
 	bool "Multi-Gen LRU"

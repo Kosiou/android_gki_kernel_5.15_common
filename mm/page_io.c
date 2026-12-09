@@ -25,6 +25,18 @@
 #include <linux/psi.h>
 #include <linux/uio.h>
 #include <linux/sched/task.h>
+#include <linux/kcompressd.h>
+
+int swap_writepage_sync(struct page *page, struct writeback_control *wbc)
+{
+	if (frontswap_store(page) == 0) {
+		set_page_writeback(page);
+		unlock_page(page);
+		end_page_writeback(page);
+		return 0;
+	}
+	return __swap_writepage(page, wbc, end_swap_bio_write);
+}
 
 void end_swap_bio_write(struct bio *bio)
 {
@@ -194,13 +206,9 @@ int swap_writepage(struct page *page, struct writeback_control *wbc)
 		unlock_page(page);
 		goto out;
 	}
-	if (frontswap_store(page) == 0) {
-		set_page_writeback(page);
-		unlock_page(page);
-		end_page_writeback(page);
+	if (kcompressd_store(page))
 		goto out;
-	}
-	ret = __swap_writepage(page, wbc, end_swap_bio_write);
+	ret = swap_writepage_sync(page, wbc);
 out:
 	return ret;
 }

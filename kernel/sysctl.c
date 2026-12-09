@@ -23,6 +23,7 @@
 #include <linux/aio.h>
 #include <linux/mm.h>
 #include <linux/swap.h>
+#include <linux/kcompressd.h>
 #include <linux/slab.h>
 #include <linux/sysctl.h>
 #include <linux/bitmap.h>
@@ -2662,7 +2663,22 @@ static struct ctl_table kern_table[] = {
 	{ }
 };
 
+#ifdef CONFIG_KCOMPRESSD
+static int kcompressd_max_depth = KCOMPRESS_FIFO_SIZE;
+#endif
+
 static struct ctl_table vm_table[] = {
+#ifdef CONFIG_KCOMPRESSD
+	{
+		.procname	= "kcompressd",
+		.data		= &vm_kcompressd,
+		.maxlen		= sizeof(vm_kcompressd),
+		.mode		= 0644,
+		.proc_handler	= proc_dointvec_minmax,
+		.extra1		= SYSCTL_ZERO,
+		.extra2		= &kcompressd_max_depth,
+	},
+#endif
 	{
 		.procname	= "overcommit_memory",
 		.data		= &sysctl_overcommit_memory,

@@ -299,6 +299,9 @@ jobs:
           grep -qx 'CONFIG_MODVERSIONS=y' out/.config
           grep -qx 'CONFIG_ANDROID_KABI_RESERVE=y' out/.config
           grep -qx 'CONFIG_TRIM_UNUSED_KSYMS=y' out/.config
+          grep -qx 'CONFIG_LRU_GEN=y' out/.config
+          grep -qx 'CONFIG_LRU_GEN_ENABLED=y' out/.config
+          grep -qx 'CONFIG_KCOMPRESSD=y' out/.config
           droidspaces_configs=(
             CONFIG_SYSVIPC
             CONFIG_POSIX_MQUEUE

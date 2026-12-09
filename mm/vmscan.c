@@ -54,6 +54,7 @@
 #include <linux/shmem_fs.h>
 #include <linux/ctype.h>
 #include <linux/debugfs.h>
+#include <linux/kcompressd.h>
 
 #include <asm/tlbflush.h>
 #include <asm/div64.h>
@@ -7300,12 +7301,14 @@ void kswapd_run(int nid)
 	trace_android_vh_kswapd_per_node(nid, &skip, true);
 	if (skip)
 		return;
+	kcompressd_run(nid);
 	pgdat->kswapd = kthread_run(kswapd, pgdat, "kswapd%d", nid);
 	if (IS_ERR(pgdat->kswapd)) {
 		/* failure at boot is fatal */
 		BUG_ON(system_state < SYSTEM_RUNNING);
 		pr_err("Failed to start kswapd on node %d\n", nid);
 		pgdat->kswapd = NULL;
+		kcompressd_stop(nid);
 	}
 }
 
@@ -7325,6 +7328,7 @@ void kswapd_stop(int nid)
 		kthread_stop(kswapd);
 		NODE_DATA(nid)->kswapd = NULL;
 	}
+	kcompressd_stop(nid);
 }
 
 static int __init kswapd_init(void)
