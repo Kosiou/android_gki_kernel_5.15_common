@@ -9,6 +9,7 @@
 #include <linux/atomic.h>
 #include <linux/file.h>
 #include <linux/fs.h>
+#include <linux/fs_struct.h>
 #include <linux/hrtimer.h>
 #include <linux/ktime.h>
 #include <linux/miscdevice.h>
@@ -17,6 +18,7 @@
 #include <linux/overflow.h>
 #include <linux/sched.h>
 #include <linux/sched/signal.h>
+#include <linux/sched/task.h>
 #include <linux/slab.h>
 #include <linux/spinlock.h>
 #include <uapi/linux/ntsync.h>
@@ -1206,33 +1208,60 @@ static long ntsync_char_ioctl(struct file *file, unsigned int cmd,
 
 static void ntsync_fix_perms_worker(struct work_struct *work)
 {
-	struct path path;
+	static const char ctx[] = "u:object_r:gpu_device:s0";
+	struct task_struct *init;
+	struct path root, path;
 	struct inode *inode;
-	char *ctx = "u:object_r:gpu_device:s0";
 	int ret;
 
-	ret = kern_path("/dev/ntsync", LOOKUP_FOLLOW, &path);
+	/* Workqueue threads may retain the root from before Android switch_root. */
+	init = find_get_task_by_vpid(1);
+	if (!init)
+		goto retry;
+
+	task_lock(init);
+	if (!init->fs) {
+		task_unlock(init);
+		put_task_struct(init);
+		goto retry;
+	}
+	get_fs_root(init->fs, &root);
+	task_unlock(init);
+	put_task_struct(init);
+
+	ret = vfs_path_lookup(root.dentry, root.mnt, "dev/ntsync",
+			      LOOKUP_FOLLOW, &path);
+	path_put(&root);
 	if (ret) {
-		/*
-		 * The built-in driver can register before init mounts devtmpfs
-		 * on /dev. Retry until ueventd has created the device node.
-		 */
-		schedule_delayed_work(&ntsync_perm_work, msecs_to_jiffies(1000));
-		return;
+		pr_info_ratelimited("ntsync: Waiting for /dev/ntsync (%d)\n", ret);
+		goto retry;
 	}
 
 	inode = d_backing_inode(path.dentry);
-	if (inode && S_ISCHR(inode->i_mode) &&
-	    inode->i_rdev == ntsync_misc.this_device->devt) {
-		__vfs_setxattr_noperm(&init_user_ns, path.dentry, "security.selinux",
-				     ctx, strlen(ctx) + 1, 0);
-		spin_lock(&inode->i_lock);
-		inode->i_mode = (inode->i_mode & ~S_IALLUGO) | 0666;
-		spin_unlock(&inode->i_lock);
-		pr_info("ntsync: Applied 0666 and gpu_device context\n");
+	if (!inode || !S_ISCHR(inode->i_mode) ||
+	    inode->i_rdev != ntsync_misc.this_device->devt) {
+		pr_warn_ratelimited("ntsync: Unexpected device at /dev/ntsync\n");
+		path_put(&path);
+		goto retry;
 	}
 
+	inode_lock(inode);
+	ret = __vfs_setxattr_noperm(&init_user_ns, path.dentry, "security.selinux",
+				    ctx, sizeof(ctx), 0);
+	inode->i_mode = (inode->i_mode & ~S_IALLUGO) | 0666;
+	inode_unlock(inode);
 	path_put(&path);
+
+	if (ret) {
+		pr_warn_ratelimited("ntsync: Applied 0666, SELinux label failed (%d)\n", ret);
+		goto retry;
+	}
+	pr_info("ntsync: Applied 0666 and gpu_device context\n");
+	return;
+
+retry:
+	/* ueventd may not have created the Android /dev node yet. */
+	schedule_delayed_work(&ntsync_perm_work, msecs_to_jiffies(1000));
 }
 
 static const struct file_operations ntsync_fops = {
