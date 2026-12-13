@@ -224,7 +224,15 @@ int swap_writepage(struct page *page, struct writeback_control *wbc)
 int swap_writepage_kcompressd(struct page *page,
 			      struct writeback_control *wbc)
 {
+	struct address_space *mapping = page_mapping(page);
 	int ret = swap_writepage_common(page, wbc, false);
+
+	if (ret < 0) {
+		lock_page(page);
+		if (mapping && page_mapping(page) == mapping)
+			mapping_set_error(mapping, ret);
+		unlock_page(page);
+	}
 
 	/* Match pageout() after a synchronous write or an early exit. */
 	if (!PageWriteback(page))
