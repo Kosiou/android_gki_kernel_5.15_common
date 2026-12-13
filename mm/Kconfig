@@ -921,7 +921,7 @@ config KCOMPRESSD
 	depends on SWAP
 	help
 	  Offload anonymous page writes from kswapd to a per-node kcompressd
-	  thread when using synchronous swap devices such as zram. This also
+	  thread for zram swap, including zram with writeback enabled. This also
 	  works with Multi-Gen LRU. The maximum queue depth defaults to 24 pages
 	  and can be adjusted through vm.kcompressd, from 0 (disabled) to 256.
 

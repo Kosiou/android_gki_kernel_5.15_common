@@ -71,6 +71,9 @@ struct partition_meta_info {
  * Implies ``GENHD_FL_SUPPRESS_PARTITION_INFO`` and
  * ``GENHD_FL_NO_PART``.
  * Used for multipath devices.
+ *
+ * ``GENHD_FL_ZRAM`` (0x0800): identifies a zram disk with or without
+ * a writeback device.
  */
 #define GENHD_FL_REMOVABLE			0x0001
 /* 2 is unused (used to be GENHD_FL_DRIVERFS) */
@@ -80,6 +83,7 @@ struct partition_meta_info {
 #define GENHD_FL_EXT_DEVT			0x0040
 #define GENHD_FL_NO_PART			0x0200
 #define GENHD_FL_HIDDEN				0x0400
+#define GENHD_FL_ZRAM				0x0800
 
 enum {
 	DISK_EVENT_MEDIA_CHANGE			= 1 << 0, /* media changed */

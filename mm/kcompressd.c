@@ -70,8 +70,8 @@ bool kcompressd_store(struct page *page)
 		return false;
 	if (!PageAnon(page))
 		return false;
-	/* Limit offloading to synchronous swap devices such as zram. */
-	if (!(data_race(page_swap_info(page)->flags) & SWP_SYNCHRONOUS_IO))
+	/* Zram still compresses writes when writeback makes reads asynchronous. */
+	if (!(data_race(page_swap_info(page)->flags) & SWP_ZRAM))
 		return false;
 
 	spin_lock_irqsave(&node->lock, flags);

@@ -2942,6 +2942,8 @@ static int claim_swapfile(struct swap_info_struct *p, struct inode *inode)
 		if (blk_queue_is_zoned(p->bdev->bd_disk->queue))
 			return -EINVAL;
 		p->flags |= SWP_BLKDEV;
+		if (p->bdev->bd_disk->flags & GENHD_FL_ZRAM)
+			p->flags |= SWP_ZRAM;
 	} else if (S_ISREG(inode->i_mode)) {
 		p->bdev = inode->i_sb->s_bdev;
 	}
