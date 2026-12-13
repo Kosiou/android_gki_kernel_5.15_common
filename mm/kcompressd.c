@@ -34,7 +34,24 @@ static void kcompressd_swapout(struct page *page)
 		.for_reclaim = 1,
 	};
 
-	/* The submitting kswapd transfers the page lock and an extra reference. */
+	/*
+	 * The page lock is released when it is queued. Reclaim or a swap fault
+	 * may use the page before it reaches this worker, so reacquire the lock
+	 * and verify that it still belongs to the swap cache.
+	 */
+	lock_page(page);
+	if (unlikely(!PageSwapCache(page))) {
+		unlock_page(page);
+		put_page(page);
+		return;
+	}
+
+	/*
+	 * The original reclaim pass cleared the dirty bit before queueing. Clear
+	 * it again in case the page was dirtied while it waited in the queue.
+	 */
+	clear_page_dirty_for_io(page);
+	SetPageReclaim(page);
 	swap_writepage_sync(page, &wbc);
 	put_page(page);
 }
@@ -67,6 +84,12 @@ bool kcompressd_store(struct page *page)
 	kfifo_put(&node->pages, page);
 	spin_unlock_irqrestore(&node->lock, flags);
 	wake_up(&node->wait);
+
+	/*
+	 * Let reclaim finish its normal PAGE_SUCCESS handling. The queue
+	 * reference keeps the swap-cache page alive until kcompressd locks it.
+	 */
+	unlock_page(page);
 
 	/* Make room by processing the oldest entry when the queue is full. */
 	if (head)
