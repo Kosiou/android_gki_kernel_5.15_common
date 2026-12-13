@@ -2,12 +2,13 @@
 
 ## 仓库用途
 
-- `android_gki_kernel_5.15_common/`：Redmi note13pro+ mtk6886（`zircon`）Android13-5.15 gki内核源码。
+- `android_gki_kernel_5.15_common/`：Redmi Note 13 Pro+（`zircon`，MTK6886）的 Android 13 GKI 5.15 内核源码。
 - `android_gki_kernel_5.15_common/.github/workflows/build-zircon.yml`：GitHub Actions 工作流。构建、配置校验和产物发布相关改动放在这里。
 
 ## 工作流程
 
-0. 注意不涉及内核源码的修改不需要创建分支，例如 `build-zircon.yml` 的修改或者文档的修改
+不涉及内核源码的修改（如更新 `build-zircon.yml` 或文档）可直接在主线分支上进行。
+
 1. 在 `android_gki_kernel_5.15_common/` 中从当前基线创建功能分支，例如 `feat/<简短名称>`，然后修改内核代码。
 2. 完成功能后，按“提交前检查”执行本地检查，提交简洁的中文 commit，并将分支推送到远端。
 3. 在 GitHub Actions 手动运行 `build-zircon` 云端工作流，并将拉取源码设置为待验证的功能分支、标签或提交 SHA。工作流使用 `gki_defconfig` 构建 ARM64 内核，并上传内核镜像、AnyKernel3 ZIP、校验和及配置文件。
@@ -18,4 +19,5 @@
 ## 特别提醒
 
 `build-zircon.yml` 仅用于维护上述 GitHub Actions。请一定要使用云端构建！
-该内核源码非官方开源的内核源码，而是经测验能够在zircon上正常使用的gki内核源码。
+
+`zircon` 官方内核未开源。机主自行找到了本仓库使用的 GKI 内核源码，并经实机测试确认该内核可在 `zircon` 上开机并正常使用。
