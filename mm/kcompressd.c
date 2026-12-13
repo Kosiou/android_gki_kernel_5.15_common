@@ -52,7 +52,8 @@ static void kcompressd_swapout(struct page *page)
 	 */
 	clear_page_dirty_for_io(page);
 	SetPageReclaim(page);
-	swap_writepage_sync(page, &wbc);
+	/* Recheck swap-cache use and architecture state after the queue delay. */
+	swap_writepage_kcompressd(page, &wbc);
 	put_page(page);
 }
 

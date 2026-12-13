@@ -13,6 +13,9 @@ int swap_writepage_sync(struct page *page, struct writeback_control *wbc);
 #define KCOMPRESS_FIFO_SIZE 256
 extern int vm_kcompressd;
 
+int swap_writepage_kcompressd(struct page *page,
+			      struct writeback_control *wbc);
+
 void kcompressd_run(int nid);
 void kcompressd_stop(int nid);
 bool kcompressd_store(struct page *page);

@@ -188,7 +188,9 @@ bad_bmap:
  * We may have stale swap cache pages in memory: notice
  * them here and get rid of the unnecessary final write.
  */
-int swap_writepage(struct page *page, struct writeback_control *wbc)
+static int swap_writepage_common(struct page *page,
+				 struct writeback_control *wbc,
+				 bool allow_kcompressd)
 {
 	int ret = 0;
 
@@ -206,12 +208,31 @@ int swap_writepage(struct page *page, struct writeback_control *wbc)
 		unlock_page(page);
 		goto out;
 	}
-	if (kcompressd_store(page))
+	if (allow_kcompressd && kcompressd_store(page))
 		goto out;
 	ret = swap_writepage_sync(page, wbc);
 out:
 	return ret;
 }
+
+int swap_writepage(struct page *page, struct writeback_control *wbc)
+{
+	return swap_writepage_common(page, wbc, true);
+}
+
+#ifdef CONFIG_KCOMPRESSD
+int swap_writepage_kcompressd(struct page *page,
+			      struct writeback_control *wbc)
+{
+	int ret = swap_writepage_common(page, wbc, false);
+
+	/* Match pageout() after a synchronous write or an early exit. */
+	if (!PageWriteback(page))
+		ClearPageReclaim(page);
+
+	return ret;
+}
+#endif
 
 static inline void count_swpout_vm_event(struct page *page)
 {
