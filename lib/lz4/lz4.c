@@ -259,6 +259,10 @@ static int LZ4_isAligned(const void *ptr, size_t alignment)
 *  Types
 **************************************/
 #include <linux/types.h>
+#ifdef CONFIG_ARM64
+#include <asm/alternative.h>
+#include <asm/cpucaps.h>
+#endif
 typedef uint8_t BYTE;
 typedef uint16_t U16;
 typedef uint32_t U32;
@@ -795,12 +799,34 @@ int LZ4_decompress_safe_partial_forceExtDict(const char *source, char *dest,
 ********************************/
 LZ4_FORCE_INLINE U32 LZ4_hash4(U32 sequence, tableType_t const tableType)
 {
+	/* CRC32C is used only as a hash mixer.  The alternative keeps the
+	 * multiply implementation for CPUs without the CRC32 capability.
+	 */
+#ifdef CONFIG_ARM64
+	U32 hash;
+	U32 prime = 2654435761U;
+	if (tableType == byU16) {
+		asm volatile(ALTERNATIVE(
+			"mul %w0, %w1, %w2\n\tlsr %w0, %w0, #19",
+			".arch_extension crc\n\tcrc32w %w0, wzr, %w1\n\tlsr %w0, %w0, #19",
+			ARM64_HAS_CRC32)
+			: "=&r" (hash) : "r" (sequence), "r" (prime));
+		return hash;
+	}
+	asm volatile(ALTERNATIVE(
+		"mul %w0, %w1, %w2\n\tlsr %w0, %w0, #18",
+		".arch_extension crc\n\tcrc32w %w0, wzr, %w1\n\tlsr %w0, %w0, #18",
+		ARM64_HAS_CRC32)
+		: "=&r" (hash) : "r" (sequence), "r" (prime));
+	return hash;
+#else
 	if (tableType == byU16)
 		return ((sequence * 2654435761U) >>
 			((MINMATCH * 8) - (LZ4_HASHLOG + 1)));
 	else
 		return ((sequence * 2654435761U) >>
 			((MINMATCH * 8) - LZ4_HASHLOG));
+#endif
 }
 
 LZ4_FORCE_INLINE U32 LZ4_hash5(U64 sequence, tableType_t const tableType)
