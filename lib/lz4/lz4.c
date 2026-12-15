@@ -149,7 +149,11 @@
 #if defined(_MSC_VER)
 #define LZ4_FORCE_NOINLINE static __declspec(noinline)
 #elif defined(__GNUC__) || defined(__clang__)
+#ifdef __KERNEL__
+#define LZ4_FORCE_NOINLINE static __attribute__((__noinline__))
+#else
 #define LZ4_FORCE_NOINLINE static __attribute__((noinline))
+#endif
 #else
 #define LZ4_FORCE_NOINLINE static
 #endif
@@ -1614,13 +1618,13 @@ LZ4_FORCE_INLINE int LZ4_compress_generic_validated(
 		} else { /* byU32, byU16 */
 
 			U32 const h = LZ4_hashPosition(ip, tableType);
-			U32 const current = (U32)(ip - base);
+			U32 const current_index = (U32)(ip - base);
 			U32 const hPrev = LZ4_hashPosition(ip - 1, tableType);
 			U32 prevIndex = LZ4_getIndexOnHash(
 				hPrev, cctx->hashTable, tableType);
 			U32 matchIndex;
-			LZ4_putIndexOnHash(current - 1, hPrev, cctx->hashTable,
-					   tableType);
+			LZ4_putIndexOnHash(current_index - 1, hPrev,
+					   cctx->hashTable, tableType);
 			if ((dictDirective == usingDictCtx) &&
 			    (prevIndex < startIndex)) {
 				/* no occurrence in the current context : try the dictionary */
@@ -1653,7 +1657,7 @@ LZ4_FORCE_INLINE int LZ4_compress_generic_validated(
 				       LZ4_DISTANCE_ABSOLUTE_MAX)) ?
 					     1 :
 					     (ctxIndex + LZ4_DISTANCE_MAX >=
-					      current)) &&
+					      current_index)) &&
 				    (!inDict ||
 				     (ctxIndex + 8 <=
 				      startIndex)) /* the 8 compared bytes are within the dictionary */
@@ -1676,7 +1680,7 @@ LZ4_FORCE_INLINE int LZ4_compress_generic_validated(
 							dictDelta;
 				}
 			}
-			assert(matchIndex < current);
+			assert(matchIndex < current_index);
 			if (dictDirective ==
 			    usingExtDict) { /* select without branch */
 				ptrdiff_t const relIdx =
@@ -1697,9 +1701,9 @@ LZ4_FORCE_INLINE int LZ4_compress_generic_validated(
 					lowLimit = (const BYTE *)
 						source; /* required for match length counter */
 			}
-			LZ4_putIndexOnHash(current, h, cctx->hashTable,
+			LZ4_putIndexOnHash(current_index, h, cctx->hashTable,
 					   tableType);
-			assert(matchIndex < current);
+			assert(matchIndex < current_index);
 			if (((dictIssue == dictSmall) ?
 				     (matchIndex >= prefixIdxLimit) :
 				     1) &&
@@ -1707,12 +1711,12 @@ LZ4_FORCE_INLINE int LZ4_compress_generic_validated(
 			      (LZ4_DISTANCE_MAX == LZ4_DISTANCE_ABSOLUTE_MAX)) ?
 				     1 :
 				     (matchIndex + LZ4_DISTANCE_MAX >=
-				      current)) &&
+				      current_index)) &&
 			    (LZ4_read32(match) == LZ4_read32(ip))) {
 				token = op++;
 				*token = 0;
 				if (maybe_extMem)
-					offset = current - matchIndex;
+					offset = current_index - matchIndex;
 				DEBUGLOG(
 					6,
 					"seq.start:%i, literals=%u, match.start:%i",
@@ -2698,7 +2702,6 @@ LZ4_FORCE_INLINE int __LZ4_decompress_generic(
 		const BYTE *const iend = src + srcSize;
 
 		BYTE *const oend = dst + outputSize;
-		BYTE *cpy;
 
 		const BYTE *const dictEnd =
 			(dictStart == NULL) ? NULL : dictStart + dictSize;
