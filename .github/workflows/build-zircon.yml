@@ -23,6 +23,37 @@ jobs:
           ref: ${{ inputs.source_ref }}
           persist-credentials: false
 
+      - name: Check out pinned FIDO driver and companion
+        uses: actions/checkout@v4
+        with:
+          repository: Kosiou/ABK_FIDO_KEY_MODULE
+          ref: 252964439d73a12793ddb514925ae5fea83ba327
+          path: fido
+          persist-credentials: false
+
+      - name: Integrate FIDO into GKI for YukiSU LKM
+        run: |
+          bash fido/scripts/install-gki.sh "$GITHUB_WORKSPACE"
+          mkdir -p artifacts
+          git -C fido rev-parse HEAD > artifacts/FIDO-commit.txt
+
+      # FullLTO preparation removes the SDK, JDK and Gradle cache.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.5.1"
+          cache-disabled: true
+
+      - name: Build unsigned FIDO release and package YukiSU module
+        run: |
+          gradle -p fido --no-daemon :app:assembleRelease
+          bash fido/scripts/package-yukisu.sh artifacts
+          echo 'Sign system/system_ext/app/ABKFido/ABKFido.apk before installing the YukiSU ZIP.' >> "$GITHUB_STEP_SUMMARY"
+
       - name: Install build dependencies
         run: |
           sudo apt-get update
@@ -279,6 +310,12 @@ jobs:
             exit "$diff_status"
           fi
           ccache --show-stats
+          for symbol in USB_GADGET USB_CONFIGFS ABK_FIDO_KEY ABK_FIDO_KEY_CTAP2 \
+              ABK_FIDO_KEY_GADGET_AUTO_ATTACH ABK_FIDO_KEY_PERSIST_METADATA \
+              ABK_FIDO_KEY_PERSIST_ADB_DATA; do
+            grep -Fx "CONFIG_$symbol=y" out/.config
+          done
+          grep -F 'drivers/abk_fido_key/abk_fido_key.ko' out/modules.builtin
 
       - name: Upload ABI diagnostics on failure
         if: always() && steps.candidate-build.outcome == 'failure'
@@ -470,7 +507,8 @@ jobs:
             zip -r9 "$GITHUB_WORKSPACE/artifacts/$zip_name" . -x '.git/*' 'README.md' '*placeholder*'
           )
           cd artifacts
-          sha256sum Image.gz zircon.config KMI-ABI-report.txt KMI-ABI.xml KMI-symbol-list.txt "$zip_name" > SHA256SUMS
+          sha256sum Image.gz zircon.config KMI-ABI-report.txt KMI-ABI.xml KMI-symbol-list.txt "$zip_name" \
+            FIDO-commit.txt ABKFido-unsigned.apk ABKFido-YukiSU-unsigned.zip > SHA256SUMS
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
