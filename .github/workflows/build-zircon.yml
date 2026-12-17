@@ -3,6 +3,10 @@ name: Build zircon GKI kernel
 on:
   workflow_dispatch:
     inputs:
+      fido_only:
+        description: Only test and package the FIDO companion
+        type: boolean
+        default: false
       source_ref:
         description: Branch, tag, or commit to build
         required: true
@@ -13,31 +17,28 @@ permissions:
   actions: read
   contents: write
 
+env:
+  FIDO_REF: b0f8142486159a29b8f3eba679321a2d93222c33
+
 jobs:
-  build:
+  companion:
+    permissions:
+      contents: read
     runs-on: ubuntu-22.04
     steps:
-      - name: Check out kernel source
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.source_ref }}
-          persist-credentials: false
-
       - name: Check out pinned FIDO driver and companion
         uses: actions/checkout@v4
         with:
           repository: Kosiou/ABK_FIDO_KEY_MODULE
-          ref: 252964439d73a12793ddb514925ae5fea83ba327
+          ref: ${{ env.FIDO_REF }}
           path: fido
           persist-credentials: false
 
-      - name: Integrate FIDO into GKI for YukiSU LKM
+      - name: Record FIDO revision
         run: |
-          bash fido/scripts/install-gki.sh "$GITHUB_WORKSPACE"
           mkdir -p artifacts
           git -C fido rev-parse HEAD > artifacts/FIDO-commit.txt
 
-      # FullLTO preparation removes the SDK, JDK and Gradle cache.
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -50,9 +51,47 @@ jobs:
 
       - name: Build unsigned FIDO release and package YukiSU module
         run: |
-          gradle -p fido --no-daemon :app:assembleRelease
+          gradle -p fido --no-daemon :app:testReleaseUnitTest :app:assembleRelease
           bash fido/scripts/package-yukisu.sh artifacts
           echo 'Sign system/system_ext/app/ABKFido/ABKFido.apk before installing the YukiSU ZIP.' >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zircon-fido-${{ github.run_id }}
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 14
+
+  build:
+    needs: companion
+    if: ${{ !inputs.fido_only }}
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Check out kernel source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref }}
+          persist-credentials: false
+
+      - name: Check out pinned FIDO driver and companion
+        uses: actions/checkout@v4
+        with:
+          repository: Kosiou/ABK_FIDO_KEY_MODULE
+          ref: ${{ env.FIDO_REF }}
+          path: fido
+          persist-credentials: false
+
+      - name: Integrate FIDO into GKI for YukiSU LKM
+        run: |
+          bash fido/scripts/install-gki.sh "$GITHUB_WORKSPACE"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: zircon-fido-${{ github.run_id }}
+          path: artifacts
+
+      - name: Check driver and app revisions match
+        run: test "$(git -C fido rev-parse HEAD)" = "$(cat artifacts/FIDO-commit.txt)"
 
       - name: Install build dependencies
         run: |
