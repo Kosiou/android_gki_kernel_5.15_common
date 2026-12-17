@@ -22,6 +22,7 @@ env:
 
 jobs:
   companion:
+    if: ${{ inputs.fido_only }}
     permissions:
       contents: read
     runs-on: ubuntu-22.04
@@ -34,24 +35,30 @@ jobs:
           path: fido
           persist-credentials: false
 
-      - name: Record FIDO revision
+      - &revision
+        name: Record FIDO revision
         run: |
           mkdir -p artifacts
           git -C fido rev-parse HEAD > artifacts/FIDO-commit.txt
 
-      - uses: actions/setup-java@v4
+      - &java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      - uses: gradle/actions/setup-gradle@v4
+      - &gradle
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.5.1"
           cache-disabled: true
 
-      - name: Build unsigned FIDO release and package YukiSU module
+      - &apk
+        name: Build unsigned FIDO release and package YukiSU module
         run: |
-          gradle -p fido --no-daemon :app:testReleaseUnitTest :app:assembleRelease
+          gradle -p fido --no-daemon :app:test :app:assembleRelease
+          grep -R -q 'name="passkeySelectionSurvivesDeletionAndRespectsAllowList"' fido/app/build/test-results/
+          grep -R -q 'name="appOriginUsesUnpaddedBase64UrlSha256"' fido/app/build/test-results/
           bash fido/scripts/package-yukisu.sh artifacts
           echo 'Sign system/system_ext/app/ABKFido/ABKFido.apk before installing the YukiSU ZIP.' >> "$GITHUB_STEP_SUMMARY"
 
@@ -63,7 +70,6 @@ jobs:
           retention-days: 14
 
   build:
-    needs: companion
     if: ${{ !inputs.fido_only }}
     runs-on: ubuntu-22.04
     steps:
@@ -85,13 +91,10 @@ jobs:
         run: |
           bash fido/scripts/install-gki.sh "$GITHUB_WORKSPACE"
 
-      - uses: actions/download-artifact@v4
-        with:
-          name: zircon-fido-${{ github.run_id }}
-          path: artifacts
-
-      - name: Check driver and app revisions match
-        run: test "$(git -C fido rev-parse HEAD)" = "$(cat artifacts/FIDO-commit.txt)"
+      - *revision
+      - *java
+      - *gradle
+      - *apk
 
       - name: Install build dependencies
         run: |
